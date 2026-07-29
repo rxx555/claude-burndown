@@ -1,0 +1,1716 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="600">
+<title>claude-burndown</title>
+<style>
+  :root {
+    --surface-1: #fcfcfb; --page: #f9f9f7;
+    --ink-1: #0b0b0b; --ink-2: #52514e; --ink-3: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+    /* Ember & Ice (light): cost = heat. Expensive burns warm, cheap runs cool. */
+    --week: #b84b01; --scoped: #c30040; --session: #006fd7;
+    --hk: #017e9a; --other: #7929e8;
+    --week-hi: #c95b1e; --week-lo: #a93d00;
+    --scoped-hi: #d5254e; --scoped-lo: #b30034;
+    --session-hi: #1f7fe8; --session-lo: #0061c8;
+    --hk-hi: #238daa; --hk-lo: #00718c;
+    --other-hi: #873ffa; --other-lo: #6d0bd8;
+    /* daily-burn calendar ramp (sequential, one hue, lightness-monotonic) */
+    --heat0: #efede4; --heat1: #f6d7c2; --heat2: #e2aa82; --heat3: #c67531; --heat4: #954e00;
+    --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+    --good-text: #006300;
+    --track-week: #e9e7df;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-1: #1a1a19; --page: #0d0d0d;
+      --ink-1: #ffffff; --ink-2: #c3c2b7; --ink-3: #898781;
+      --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+      /* Ember & Ice (dark). */
+      --week: #db7104; --scoped: #ff022c; --session: #0f87ff;
+      --hk: #04a3be; --other: #8a62ff;
+      --week-hi: #ec8126; --week-lo: #cc6300;
+      --scoped-hi: #ff2e3d; --scoped-lo: #ee001b;
+      --session-hi: #2a97ff; --session-lo: #0078ef;
+      --hk-hi: #2bb3ce; --hk-lo: #0095b0;
+      --other-hi: #9873ff; --other-lo: #7d53ef;
+      --heat0: #232322; --heat1: #482b15; --heat2: #794313; --heat3: #ac5d10; --heat4: #da7e2e;
+      --good-text: #0ca30c;
+      --track-week: #33322f;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--page); color: var(--ink-1);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: 20px; max-width: 1060px; margin: 0 auto;
+  }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  header h1 { font-size: 19px; font-weight: 650; }
+  .chip {
+    font-size: 12px; font-weight: 600; color: var(--ink-2);
+    border: 1px solid var(--border); border-radius: 999px; padding: 1px 10px;
+    background: var(--surface-1);
+  }
+  .probe-meta { font-size: 12px; color: var(--ink-3); margin-left: auto; }
+  .banner {
+    display: none; margin: 8px 0; padding: 8px 12px; border-radius: 8px;
+    font-size: 13px; background: var(--surface-1); border: 1px solid var(--border);
+    border-left: 3px solid var(--warning); color: var(--ink-2);
+  }
+  .banner.show { display: block; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 10px; margin: 14px 0; }
+  .tile {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .tile .label { font-size: 12px; color: var(--ink-2); }
+  .tile .value { font-size: 30px; font-weight: 600; margin: 2px 0 1px; }
+  .tile .value .unit { font-size: 17px; font-weight: 600; color: var(--ink-2); }
+  .tile .sub { font-size: 11.5px; color: var(--ink-3); }
+  .tile .sub b { color: var(--ink-2); font-weight: 600; }
+  /* $ figures are conditional on the model mix, so mark them so they are never read as hard numbers */
+  .mixdep { font-size: 9.5px; letter-spacing: .04em; text-transform: uppercase;
+            color: var(--ink-3); border: 1px solid var(--ink-3); border-radius: 3px;
+            padding: 0 3px; margin-left: 4px; opacity: .75; cursor: help; white-space: nowrap; }
+  .caltile { grid-column: span 3; position: relative; }
+  .calbody { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-top: 6px; }
+  .heatlegv { display: flex; flex-direction: column; align-items: center; gap: 3px; margin: 0; }
+  .heatlegv .k { font-size: 10px; color: var(--ink-3); }
+  @media (max-width: 760px) { .caltile { grid-column: 1 / -1; } }
+  .ticker { display:flex; flex-wrap:wrap; align-items:center; gap:0 10px; font:13px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink-1); background:var(--surface-1); border:1px solid var(--border); border-radius:8px; padding:6px 12px; margin:10px 0 0; }
+  .ticker .tk b { color:var(--ink-3); font-weight:600; letter-spacing:.05em; margin-right:4px; }
+  .ticker .tksep { color:var(--axis); }
+  .meter { height: 6px; border-radius: 3px; background: var(--track-week); margin: 8px 0 6px; overflow: hidden; }
+  .meter > i { display: block; height: 100%; border-radius: 3px; background: var(--week); }
+  .verdict-ok   { color: var(--good-text); font-weight: 600; }
+  .verdict-warn { color: var(--serious);   font-weight: 600; }
+  .verdict-bad  { color: var(--critical);  font-weight: 600; }
+
+  .controls { display: flex; gap: 6px; margin: 4px 0 10px; }
+  .controls button {
+    font: 600 12.5px/1 system-ui, sans-serif; color: var(--ink-2);
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 12px; cursor: pointer;
+  }
+  .controls button.on { color: var(--ink-1); border-color: var(--ink-3); }
+  .controls button:hover { color: var(--ink-1); }
+
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px 10px; margin-bottom: 12px; position: relative;
+  }
+  .card h2 { font-size: 13.5px; font-weight: 650; }
+  .card .cap { font-size: 11.5px; color: var(--ink-3); margin-bottom: 6px; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--ink-2); margin: 4px 0 2px; flex-wrap: wrap; }
+  .legend .k { display: inline-flex; align-items: center; gap: 6px; }
+  .legend .k i { width: 16px; height: 0; border-top: 2.5px solid; border-radius: 2px; }
+  .legend .k i.dash { border-top-style: dashed; }
+  .legend .k i.dot { border-top-style: dotted; opacity: .55; }
+  .legend .k i.sw { width: 10px; height: 10px; border-top: none; border-radius: 3px; }
+  svg { display: block; width: 100%; height: auto; }
+  svg text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink-3); }
+  svg text.dl { font-weight: 600; font-size: 11.5px; fill: var(--ink-1); }
+  svg text.anno { fill: var(--ink-2); }
+
+  .tip {
+    position: absolute; pointer-events: none; display: none; z-index: 5;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.14); padding: 7px 10px; font-size: 12px; min-width: 130px;
+  }
+  .tip .t { color: var(--ink-3); font-size: 11px; margin-bottom: 3px; }
+  .tip .row { display: flex; align-items: center; gap: 7px; }
+  .tip .row i { width: 12px; border-top: 2.5px solid; border-radius: 2px; }
+  .tip .row b { font-weight: 650; }
+  .tip .row span { color: var(--ink-2); }
+
+  details { margin: 4px 0 14px; }
+  summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 12px; width: 100%; background: var(--surface-1); }
+  th, td { text-align: right; padding: 4px 10px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 600; }
+  td .kdot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
+  .scrollbox { max-height: 340px; overflow: auto;
+               scrollbar-width: thin; scrollbar-color: var(--axis) transparent; }
+  .scrollbox::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scrollbox::-webkit-scrollbar-thumb { background: var(--axis); border-radius: 4px; }
+  .scrollbox::-webkit-scrollbar-track { background: transparent; }
+  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 860px) { .duo { grid-template-columns: 1fr; } }
+  .cardhead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .cardhead h2 { white-space: nowrap; }
+  .cardhead .controls { margin: 0 0 0 auto; }
+  @media (max-width: 700px) {
+    .cardhead h2 { width: 100%; }
+    .cardhead .controls { margin-left: 0; }
+  }
+  .controls button.mini { padding: 4px 9px; font-size: 11.5px; }
+  .donutwrap { display: flex; align-items: center; gap: 4px; }
+  footer { font-size: 11.5px; color: var(--ink-3); margin-top: 10px; }
+  footer code { font: 11px ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<!-- shared gradient defs: subtle light->dark shading for filled marks (stops track the palette vars per colour scheme) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="g-week" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--week-hi)"/><stop offset="1" stop-color="var(--week-lo)"/></linearGradient>
+  <linearGradient id="g-scoped" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--scoped-hi)"/><stop offset="1" stop-color="var(--scoped-lo)"/></linearGradient>
+  <linearGradient id="g-session" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--session-hi)"/><stop offset="1" stop-color="var(--session-lo)"/></linearGradient>
+  <linearGradient id="g-hk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--hk-hi)"/><stop offset="1" stop-color="var(--hk-lo)"/></linearGradient>
+  <linearGradient id="g-other" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--other-hi)"/><stop offset="1" stop-color="var(--other-lo)"/></linearGradient>
+</defs></svg>
+<header>
+  <h1>claude-burndown</h1>
+  <span class="chip" id="plan-chip"></span>
+  <div class="controls" id="tz-toggle">
+    <button data-z="auto" class="mini">Local</button>
+    <button data-z="UTC" class="mini">UTC</button>
+  </div>
+  <div class="controls"><button class="mini" id="force-fetch" title="Rebuild now (available when served via claude-burndown serve)">&#8635; fetch</button></div>
+  <span class="probe-meta" id="probe-meta"></span>
+</header>
+<div class="banner" id="banner"></div>
+<div class="ticker" id="ticker"></div>
+
+<div class="tiles" id="tiles"></div>
+
+<div class="controls" id="ranges">
+  <button data-r="week" class="on">This week</button>
+  <button data-r="48h">Last 48 h</button>
+  <button data-r="30d">Last 30 d</button>
+  <button data-r="all">All data</button>
+</div>
+
+<div class="card">
+  <h2>Weekly pools: burn and projection</h2>
+  <div class="cap" id="main-cap"></div>
+  <div class="legend" id="main-legend">
+    <span class="k"><i style="border-color:var(--week)"></i>Week (all models)</span>
+    <span class="k" id="leg-scoped"><i style="border-color:var(--scoped)"></i><span class="lbl"></span></span>
+    <span class="k"><i class="dot" style="border-color:var(--ink-3)"></i>Trend (smoothed)</span>
+    <span class="k"><i class="dash" style="border-color:var(--ink-3)"></i>Projection (typical &times; time-of-day)</span>
+  </div>
+  <div id="main-chart"></div>
+  <div class="tip" id="main-tip"></div>
+</div>
+
+<div class="card">
+  <h2>Session (5 h window)</h2>
+  <div class="cap">Sawtooth: each drop to 0 is a new 5 h session window.</div>
+  <div id="sess-chart"></div>
+  <div class="tip" id="sess-tip"></div>
+</div>
+
+<div class="card">
+  <div class="cardhead">
+    <h2>Exact token burn: API-equiv $</h2>
+    <div class="controls" id="mach-filter"></div>
+    <div class="controls" id="tok-mode" style="margin-left:12px">
+      <button data-m="model" class="mini on">By model</button>
+      <button data-m="machine" class="mini">By machine</button>
+    </div>
+  </div>
+  <div class="cap" id="tok-cap"></div>
+  <div class="legend" id="tok-legend"></div>
+  <div id="tok-chart"></div>
+  <div class="tip" id="tok-tip"></div>
+</div>
+
+<div class="card">
+  <h2>Week-over-week pacing</h2>
+  <div class="cap" id="wow-cap"></div>
+  <div class="legend" id="wow-legend"></div>
+  <div id="wow-chart"></div>
+  <div class="tip" id="wow-tip"></div>
+</div>
+
+<div class="card">
+  <h2>Hour-of-day burn by weekday</h2>
+  <div class="cap" id="ridge-cap"></div>
+  <div id="ridge-chart"></div>
+</div>
+
+<div class="card">
+  <h2>Prompt economics</h2>
+  <div class="cap">Left: You&rarr;AI message ratio per day. Right: daily human prompts vs $ burn (dashed = fit).</div>
+  <div class="duo">
+    <div><div id="youai-chart"></div></div>
+    <div><div id="scatter-chart"></div></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Composition &amp; breakdown (selected range)</h2>
+  <div class="cap">Donuts: model share of billed tokens and of API-equiv cost. Tables aggregate the same range.</div>
+  <div class="duo">
+    <div class="donutwrap"><div id="pie-tok"></div><div id="pie-cost"></div></div>
+    <div class="scrollbox"><table id="machtable"></table></div>
+  </div>
+  <div class="scrollbox" style="margin-top:6px"><table id="modeltable"></table></div>
+</div>
+
+<div class="card">
+  <h2>Efficiency &amp; burn profile (selected range)</h2>
+  <div class="cap" id="eff-cap"></div>
+  <div class="duo">
+    <div class="scrollbox"><table id="unittable"></table></div>
+    <div>
+      <div id="conc-chart"></div>
+      <div class="scrollbox"><table id="conctable"></table></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Daily rhythm</h2>
+  <div class="cap" id="rhythm-cap"></div>
+  <div class="duo">
+    <div><div id="hour-chart"></div></div>
+    <div class="scrollbox"><table id="daytable"></table></div>
+  </div>
+</div>
+
+<details>
+  <summary>Data table (all probe samples in range)</summary>
+  <div class="scrollbox"><table id="dtable"></table></div>
+</details>
+
+<footer id="foot"></footer>
+
+<script>
+"use strict";
+// ---------- injected by build ----------
+const CSV = "__CSV_JSON__";
+const TOKENS = "__TOKENS_JSON__";    // machine,hour_utc,model,msgs,input,cache_create,cache_read,output
+const DAYS = "__DAYS_JSON__";        // machine,day_utc,sessions,agents,human
+const MACHINES = "__MACHINES_JSON__";  // machine names, merge order
+const PRICES_RAW = "__PRICES_JSON__";  // [[regex, $/Mtok in, $/Mtok out], ...]
+const SCOPED_LABEL = "__SCOPED_LABEL_JSON__";  // model-scoped pool label, or null if never seen
+const PLAN_TIER = "__PLAN_TIER__";   // organizationRateLimitTier
+const CALIB = "__CALIB_JSON__";      // fitted pool size + CI; {ok:false} if unfitted
+const GENERATED_UTC = "__GENERATED_UTC__";
+const SYNC_NOTE = "__SYNC_NOTE__";
+// ------------------------------------------
+
+// The scoped pool is a per-model weekly sub-limit some plans apply to one model family.
+// SCOPED_LABEL is that model's display name, or null if this account has never reported
+// one, in which case every scoped view below hides itself rather than showing zeros.
+const HAS_SCOPED = SCOPED_LABEL != null;
+const PLAN_LABELS = { default_claude_max_20x: "Max 20x", default_claude_max_5x: "Max 5x",
+                      default_claude_pro: "Pro", default_claude_free: "Free" };
+const PLAN_LABEL = PLAN_LABELS[PLAN_TIER] ||
+                   (PLAN_TIER !== "unknown" ? PLAN_TIER.replace(/^default_claude_/, "") : "plan unknown");
+// Pool size is FITTED from this account's own measured history (calibrate step), refit on
+// every build. The dollars are MIX-DEPENDENT and that is not a footnote: the meter charges
+// per token by model, so "the pool is worth $X" holds only for the model mix that produced
+// the fit. Shift the routing and $X shifts with it. One scalar is all the current history
+// supports (the per-model weights are not identifiable from a rank-deficient design).
+// It is also a LOWER BOUND: web and mobile draw on the same pool and leave no transcript
+// here, so measured burn under-counts the true draw.
+const CAPS_CALIBRATED = CALIB.ok === true;
+const CAPS = CAPS_CALIBRATED
+  ? { week: CALIB.week.pool_usd, scoped: CALIB.scoped ? CALIB.scoped.pool_usd : null }
+  : { week: null, scoped: null };
+const usd0 = v => "$" + Math.round(v).toLocaleString();
+// A point estimate with no interval invites false precision; show the CI inline.
+const capNote = fit => fit && fit.ci_lo != null && fit.ci_hi != null
+  ? " of ~" + usd0(fit.pool_usd) + " est. (95% CI " + usd0(fit.ci_lo) + "–" + usd0(fit.ci_hi) + ")"
+  : (fit ? " of ~" + usd0(fit.pool_usd) + " est." : "");
+
+// API list pricing, $/Mtok, injected from the build. Cache write ~1.25x input (5-min TTL
+// assumed), cache read 0.1x. Regex strings are matched against the model name.
+const PRICES = PRICES_RAW.map(([re, inp, out]) => [new RegExp(re), inp, out]);
+function price(model) {
+  for (const [re, inp, out] of PRICES) if (re.test(model)) return { inp, out };
+  return { inp: 5, out: 25 };   // unknown model: fall back to the standard flagship rate
+}
+function rowCost(r) {
+  const p = price(r.model);
+  return (r.inp * p.inp + r.cc * p.inp * 1.25 + r.cr * p.inp * 0.1 + r.out * p.out) / 1e6;
+}
+// gradient fills for filled marks only (bars, donut slices); lines/swatches stay solid,
+// objectBoundingBox gradients degenerate on near-flat stroke paths
+const GRAD = {
+  "var(--week)": "url(#g-week)", "var(--scoped)": "url(#g-scoped)", "var(--session)": "url(#g-session)",
+  "var(--hk)": "url(#g-hk)", "var(--other)": "url(#g-other)",
+};
+const gfill = c => GRAD[c] || c;
+// model families derived from the price table so families and pricing stay in lockstep;
+// slot order drives the fixed palette (a CVD-safety mechanism), with a catch-all last.
+// The scoped-model family and the scoped-pool line share a colour when they coincide.
+const FAM_PALETTE = ["var(--scoped)", "var(--week)", "var(--session)", "var(--hk)", "var(--other)"];
+const famKey = re => ((re.split("|")[0] || re).replace(/[^a-z0-9]/gi, "").toLowerCase()) || "model";
+const FAMILIES = PRICES_RAW.map(([re], i) =>
+  ({ key: famKey(re), re: new RegExp(re), color: FAM_PALETTE[i % (FAM_PALETTE.length - 1)] }));
+FAMILIES.push({ key: "other", re: /./, color: "var(--other)" });
+const family = m => FAMILIES.find(f => f.re.test(m));
+// token rows belonging to the scoped pool's model family, for its burn projection
+const scopedFam = HAS_SCOPED ? FAMILIES.find(f => f.key !== "other" && f.re.test(SCOPED_LABEL.toLowerCase())) : null;
+const scopedRe = scopedFam ? scopedFam.re : null;
+// machine palette: cycle the family colours (2px gaps + legend + tables as secondary encoding)
+const MACH_PALETTE = ["var(--week)", "var(--scoped)", "var(--hk)", "var(--session)", "var(--other)"];
+const MACH_META = {};
+MACHINES.forEach((m, i) => { MACH_META[m] = { color: MACH_PALETTE[i % MACH_PALETTE.length] }; });
+// monthly subscription list price per rate-limit tier, for the ROI factor
+const PLAN_PRICE = { default_claude_max_20x: 200, default_claude_max_5x: 100,
+                     default_claude_pro: 20, default_claude_free: 0 }[PLAN_TIER];
+const fmtUSD = v => v >= 100 ? "$" + Math.round(v) : v >= 1 ? "$" + v.toFixed(1) : "$" + v.toFixed(2);
+const fmtTok = v => v >= 1e9 ? (v / 1e9).toFixed(1) + "B" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M"
+                 : v >= 1e3 ? (v / 1e3).toFixed(0) + "k" : String(v);
+const FIT_HOURS = 24;                   // trailing window for the burn-rate linear fit (fallback only)
+const MAG_DAYS  = 7;                    // trailing window for the typical daily-burn magnitude (token $)
+const DIEL_DAYS = 21;                   // history for the hour-of-day burn shape
+const TREND_SIGMA_H = 5;                // Gaussian half-width (hours) for the zero-lag trend curve over the data
+const GAP_MIN = 40;                     // break the line if samples are further apart (probe cadence 15 min)
+
+// resets are ISO8601 strings now -> epoch ms, or null when absent/unparseable
+const pIso = s => { const t = Date.parse((s || "").trim()); return isFinite(t) ? t : null; };
+
+let dispTZ = localStorage.getItem("uv_tz") === "UTC" ? "UTC" : "auto";   // viewer-local or UTC
+const tzTag = () => dispTZ === "auto" ? "local" : "UTC";
+// hour-of-day in the display tz, via a cached UTC offset + pure arithmetic. With only two
+// zones (device-local or UTC) the projection's diel integration never needs a per-sample
+// Intl call, which misbehaved on iOS Safari and skewed the curve.
+const _tzOffCache = {};
+function tzOffMin() {                          // minutes east of UTC for the display tz
+  if (_tzOffCache[dispTZ] != null) return _tzOffCache[dispTZ];
+  return _tzOffCache[dispTZ] = dispTZ === "UTC" ? 0 : -new Date().getTimezoneOffset();
+}
+const hourOf = t => Math.floor((((t + tzOffMin() * 6e4) % 864e5) + 864e5) % 864e5 / 36e5);
+const fmt = (t, o) => new Intl.DateTimeFormat("en-GB",
+  Object.assign({}, o, dispTZ === "auto" ? {} : { timeZone: dispTZ })).format(t);
+const fmtT  = t => fmt(t, { hour: "2-digit", minute: "2-digit" });
+const fmtDT = t => fmt(t, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtD  = t => fmt(t, { weekday: "short", day: "numeric", month: "short" });
+function ago(ms) {
+  const m = Math.round(ms / 6e4);
+  if (m < 60) return m + " min";
+  if (m < 48 * 60) return (ms / 36e5).toFixed(1) + " h";
+  return (ms / 864e5).toFixed(1) + " d";
+}
+
+// ---------- parse CSV ----------
+const rows = [];
+for (const line of CSV.split("\n").slice(1)) {
+  const f = line.trim().split(",");
+  if (f.length < 7 || !/^\d/.test((f[1] || "").trim())) continue;   // skip header/ERROR rows
+  const t = Date.parse(f[0]);
+  if (!isFinite(t)) continue;
+  rows.push({ t, sess: +f[1], sessReset: (f[2] || "").trim(), week: +f[3], weekReset: (f[4] || "").trim(),
+              scoped: (f[5] || "").trim() === "" ? null : +f[5], scopedReset: (f[6] || "").trim(),
+              scopedLabel: (f[7] || "").trim(), plan: (f[8] || "").trim() });
+}
+rows.sort((a, b) => a.t - b.t);
+// the scoped field is intermittently blank (the source did not report it that sample);
+// blank means "not shown", not 0, so carry the last known value forward.
+for (let i = 0; i < rows.length; i++)
+  if (rows[i].scoped == null) {
+    const src = i ? rows[i - 1] : rows.find(r => r.scoped != null);
+    rows[i].scoped = src ? src.scoped : 0;
+    if (!rows[i].scopedReset && src) rows[i].scopedReset = src.scopedReset;
+  }
+const now = Date.now();
+// With no credentials (or --no-probe) there are zero probe rows: the pool percentages,
+// session sawtooth and projection all depend on the probe, so they hide themselves and the
+// token panels below carry the page. `last` is a time anchor only in that case, never shown.
+const HAS_PROBE = rows.length > 0;
+const last = HAS_PROBE ? rows[rows.length - 1]
+  : { t: now, sess: 0, week: 0, scoped: 0, weekReset: "", scopedReset: "", sessReset: "", scopedLabel: "" };
+
+// ---------- parse token CSV ----------
+const trows = [];
+for (const line of TOKENS.split("\n")) {
+  const f = line.split(",");
+  if (f.length < 8) continue;
+  if (f[2] === "<synthetic>") continue;   // CC-internal placeholder entries, zero tokens
+  const t = Date.parse(f[1] + ":00:00Z");
+  if (!isFinite(t)) continue;
+  trows.push({ machine: f[0], t, model: f[2], msgs: +f[3],
+               inp: +f[4], cc: +f[5], cr: +f[6], out: +f[7] });
+}
+const tokLatest = {};
+for (const r of trows) tokLatest[r.machine] = Math.max(tokLatest[r.machine] || 0, r.t);
+// day rows: machine,day,sessions,agents
+const drows = [];
+for (const line of DAYS.split("\n")) {
+  const f = line.split(",");
+  if (f.length < 4) continue;
+  const t = Date.parse(f[1] + "T00:00:00Z");
+  if (!isFinite(t)) continue;
+  drows.push({ machine: f[0], day: f[1], t, sessions: +f[2], agents: +f[3], human: +f[4] || 0 });
+}
+
+// weekly windows: a drop in week_pct of >3 marks a reset
+const winStarts = [0];
+for (let i = 1; i < rows.length; i++)
+  if (rows[i].week < rows[i - 1].week - 3) winStarts.push(i);
+const curWin = rows.slice(winStarts[winStarts.length - 1]);
+
+// least-squares slope (%/ms) over trailing FIT_HOURS of the current window
+function fitRate(key) {
+  const cut = last.t - FIT_HOURS * 36e5;
+  let pts = curWin.filter(r => r.t >= cut);
+  if (pts.length < 3) pts = curWin;
+  if (pts.length < 2) return 0;
+  const t0 = pts[0].t;
+  let sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (const p of pts) { const x = p.t - t0; sx += x; sy += p[key]; sxx += x * x; sxy += x * p[key]; }
+  const n = pts.length, d = n * sxx - sx * sx;
+  return d ? Math.max(0, (n * sxy - sx * sy) / d) : 0;
+}
+
+const weekResetT   = pIso(last.weekReset);
+const scopedResetT = HAS_SCOPED ? pIso(last.scopedReset) : null;
+const sessResetT   = pIso(last.sessReset);
+
+// ---- diurnal-aware projection ------------------------------------------------
+// A trailing-window linear slope swings wildly with the window (idle-now
+// underprojects, weekend-binge overprojects) and ignores the daily rhythm.
+// Instead: magnitude = typical daily burn from token history (stable), shape =
+// hour-of-day burn distribution from token history, integrated forward to reset.
+// Falls back to the 24 h linear fit when the plan isn't cap-calibrated or token
+// data is too thin to be trustworthy.
+function dielShape() {                              // 24 hour-of-day weights, mean≈1
+  const cut = last.t - DIEL_DAYS * 864e5;
+  const b = new Array(24).fill(0);
+  let n = 0;
+  for (const r of trows) { if (r.t < cut) continue; b[hourOf(r.t)] += rowCost(r); n++; }
+  const mean = b.reduce((a, c) => a + c, 0) / 24;
+  if (!mean || n < 24) return new Array(24).fill(1);        // too sparse -> flat
+  return b.map(v => Math.max(0.05, v / mean));              // small floor so idle hours still creep
+}
+function typicalPerDay(key) {                       // representative %/day, or null to fall back
+  if (!CAPS_CALIBRATED) return null;
+  const cap = key === "scoped" ? CAPS.scoped : CAPS.week;
+  if (!cap) return null;
+  const cut = last.t - MAG_DAYS * 864e5;
+  let d = 0, earliest = Infinity;
+  for (const r of trows) {
+    if (r.t < cut) continue;
+    if (key === "scoped" && (!scopedRe || !scopedRe.test(r.model))) continue;
+    d += rowCost(r); if (r.t < earliest) earliest = r.t;
+  }
+  if (!isFinite(earliest) || d <= 0) return null;
+  const span = Math.max(0.5, (last.t - Math.max(cut, earliest)) / 864e5);
+  return d / span / cap * 100;
+}
+function project(key, resetT) {
+  let perDay = typicalPerDay(key), method = "typical", insufficient = false;
+  if (perDay == null) {                                       // fallback: trailing linear fit
+    let n = curWin.filter(r => r.t >= last.t - FIT_HOURS * 36e5).length;
+    if (n < 3) n = curWin.length;                             // fitRate widens the window when sparse
+    insufficient = !CAPS_CALIBRATED && n < 2;                 // too few probe samples to fit any slope
+    perDay = fitRate(key) * 864e5; method = "24h fit";
+  }
+  const shape = method === "typical" ? dielShape() : new Array(24).fill(1);
+  const p = { perDay, method, insufficient, rate: perDay / 864e5, runout: null, atReset: null, out: false, curve: null };
+  const horizon = resetT || last.t + 7 * 864e5;
+  const curve = [{ t: last.t, v: last[key] }];
+  let v = last[key], t = last.t, guard = 0;
+  while (t < horizon && v < 100 && guard++ < 24 * 40) {     // hourly integration, ≤40 d guard
+    v += (perDay / 24) * shape[hourOf(t)];
+    t += 36e5;
+    if (v >= 100) { v = 100; if (p.runout == null) p.runout = t; }
+    curve.push({ t, v });
+  }
+  if (p.runout != null && (!resetT || p.runout < resetT)) p.out = true;
+  if (resetT) { let av = last[key]; for (const c of curve) { if (c.t <= resetT) av = c.v; else break; } p.atReset = av; }
+  p.curve = curve;
+  return p;
+}
+const pw = HAS_PROBE ? project("week", weekResetT) : null;
+const ps = (HAS_PROBE && HAS_SCOPED) ? project("scoped", scopedResetT) : null;
+
+// ---------- header / banner / tiles (re-run on timezone switch) ----------
+function renderTop() {
+document.getElementById("plan-chip").textContent = "Claude " + PLAN_LABEL;
+document.getElementById("probe-meta").textContent = HAS_PROBE
+  ? "last probe " + fmtDT(last.t) + " " + tzTag() + " · " + ago(now - last.t) + " ago"
+  : "no probe samples yet";
+const banner = document.getElementById("banner");
+const notes = [];
+if (SYNC_NOTE) notes.push(SYNC_NOTE);
+if (!HAS_PROBE) notes.push("No probe samples: pool percentages, session and projection are hidden until the usage probe has data (add Claude Code credentials, or run claude-burndown update). Token burn below is unaffected.");
+if (HAS_PROBE && now - last.t > 45 * 6e4) notes.push("Probe data is stale: last sample " + ago(now - last.t) + " ago. Run claude-burndown update.");
+if (!CAPS_CALIBRATED)
+  notes.push("Pool size not fitted yet (" + (CALIB.reason || "no calibration") +
+             "): showing percentages only, no $ figures.");
+else if (HAS_SCOPED && CALIB.scoped_over_week != null &&
+         (CALIB.scoped_over_week < 0.42 || CALIB.scoped_over_week > 0.58))
+  notes.push("Calibration check: the " + SCOPED_LABEL + " pool fits to " +
+             Math.round(CALIB.scoped_over_week * 100) + "% of the weekly pool, but on Max plans the " +
+             "model-scoped pool is documented as half the weekly pool. One of the two fits is off, " +
+             "treat $ figures with care.");
+for (const m of MACHINES) {
+  if (!tokLatest[m]) notes.push("No Claude activity recorded on " + m + " yet.");
+  else if (now - tokLatest[m] > 12 * 36e5) notes.push(m + " idle: no Claude runs in " + ago(now - tokLatest[m]) + ".");
+}
+banner.textContent = notes.join("  ·  ");
+banner.classList.toggle("show", notes.length > 0);
+
+// ---------- tiles ----------
+function sevColor(pct) { return pct >= 90 ? "var(--critical)" : pct >= 70 ? "var(--serious)" : "var(--week)"; }
+function tile(label, valueHTML, meterPct, subHTML) {
+  const m = meterPct == null ? "" :
+    '<div class="meter"><i style="width:' + Math.min(100, meterPct) +
+    '%;background:' + sevColor(meterPct) + '"></i></div>';
+  return '<div class="tile"><div class="label">' + label + '</div>' +
+         '<div class="value">' + valueHTML + '</div>' + m +
+         '<div class="sub">' + subHTML + '</div></div>';
+}
+function verdictHTML(name, p, resetT) {
+  if (p.insufficient) return '<b style="color:var(--ink-3)">' + name + ": collecting data</b>";
+  if (!p.perDay) return '<b class="verdict-ok">' + name + ": flat</b>";
+  if (p.out) {
+    const cls = p.runout - now < 36e5 * 24 ? "verdict-bad" : "verdict-warn";
+    return '<b class="' + cls + '">' + name + " runs out ~" + fmtDT(p.runout) +
+           "</b> " + tzTag() + ", " + ago(resetT - p.runout) + " before reset";
+  }
+  return '<b class="verdict-ok">' + name + " survives</b>, ~" +
+         Math.round(Math.min(999, p.atReset)) + "% at reset";
+}
+const firstOut = !HAS_PROBE ? null
+               : (HAS_SCOPED && ps.out && (!pw.out || ps.runout < pw.runout)) ? [SCOPED_LABEL, ps, scopedResetT]
+               : pw.out ? ["Week", pw, weekResetT] : null;
+// too few probe samples (and no calibration) to project honestly: show a muted state, not a green verdict
+const projThin = HAS_PROBE && pw.insufficient && (!HAS_SCOPED || ps.insufficient);
+// exact 24 h burn from transcripts
+const t24 = trows.filter(r => r.t >= now - 24 * 36e5);
+const burn24 = t24.reduce((s, r) => s + rowCost(r), 0);
+const byMachine24 = {};
+for (const r of t24) byMachine24[r.machine] = (byMachine24[r.machine] || 0) + rowCost(r);
+const machineSub = MACHINES.map(m => {
+  const v = byMachine24[m] || 0;
+  const pct = burn24 > 0 ? Math.round(v / burn24 * 100) : 0;
+  return m + " <b>" + fmtUSD(v) + "</b> (" + pct + "%)";
+}).join(" · ");
+// plan leverage: trailing-30d API-equiv value vs the monthly subscription price
+const cost30 = trows.filter(r => r.t >= now - 30 * 864e5).reduce((s, r) => s + rowCost(r), 0);
+const roi = PLAN_PRICE ? cost30 / PLAN_PRICE : null;
+
+// "mix-dep" is a live caveat, not decoration: these $ are conditional on the
+// model mix that produced the fit. Hovering gives the mix and the fit quality.
+const mixTip = CAPS_CALIBRATED
+  ? "fitted from " + CALIB.week.n_points + " point(s) over " + CALIB.week.n_windows +
+    " weekly window(s) · valid for the model mix that produced the fit · lower bound " +
+    "(web and mobile draw on the same pool, unmeasured here)"
+  : "";
+const mixTag = CAPS_CALIBRATED
+  ? ' <span class="mixdep" title="' + mixTip + '">mix-dep</span>' : "";
+const weekDollar = CAPS_CALIBRATED
+  ? "<br>≈" + usd0(last.week / 100 * CAPS.week) + capNote(CALIB.week) + mixTag : "";
+const scopedDollar = (HAS_SCOPED && CAPS_CALIBRATED && CAPS.scoped)
+  ? "<br>≈" + usd0(last.scoped / 100 * CAPS.scoped) + capNote(CALIB.scoped) + mixTag : "";
+const burnDollar = (HAS_PROBE && CAPS_CALIBRATED)
+  ? "week ≈" + usd0(pw.perDay / 100 * CAPS.week) + "/day" : "";
+const noProbeTile =
+  '<div class="tile"><div class="label">Pool tracking</div>' +
+  '<div class="value" style="font-size:19px">token-only</div>' +
+  '<div class="sub">No probe samples yet. Pool %, session and projection appear once ' +
+  '<b>claude-burndown update</b> has run with credentials.</div></div>';
+document.getElementById("tiles").innerHTML =
+  (HAS_PROBE ? tile("Week (all models)", last.week + '<span class="unit">%</span>', last.week,
+       "resets <b>" + (weekResetT ? fmtDT(weekResetT) + " " + tzTag() : last.weekReset || "unknown") + "</b>" + weekDollar) : "") +
+  (HAS_PROBE && HAS_SCOPED ? tile(SCOPED_LABEL + " pool", last.scoped + '<span class="unit">%</span>', last.scoped,
+       "resets <b>" + (scopedResetT ? fmtDT(scopedResetT) + " " + tzTag() : last.scopedReset || "unknown") + "</b>" + scopedDollar) : "") +
+  (HAS_PROBE ? tile("Session (5 h)", last.sess + '<span class="unit">%</span>', last.sess,
+       "resets <b>" + (sessResetT ? fmtT(sessResetT) + " " + tzTag() : last.sessReset || "unknown") + "</b>") : "") +
+  (HAS_PROBE ? tile("Burn rate (" + (pw.method === "typical" ? MAG_DAYS + " d typical" : "24 h fit") + ")",
+       pw.perDay.toFixed(1) + '<span class="unit">%/day</span>', null,
+       [burnDollar, HAS_SCOPED ? SCOPED_LABEL + " <b>" + ps.perDay.toFixed(1) + "%/day</b>" : ""].filter(Boolean).join(" · ")) : "") +
+  tile("Exact burn (24 h)",
+       fmtUSD(burn24) + '<span class="unit"> API-equiv</span>', null,
+       machineSub + "<br>" + fmtTok(t24.reduce((s, r) => s + r.out, 0)) + " output tok · " +
+       t24.reduce((s, r) => s + r.msgs, 0).toLocaleString() + " msgs") +
+  tile("Plan leverage (30 d)",
+       roi != null && isFinite(roi) ? roi.toFixed(1) + '<span class="unit">×</span>'
+                                    : '<span style="font-size:19px">n/a</span>', null,
+       roi != null ? fmtUSD(cost30) + " API-equiv vs <b>$" + PLAN_PRICE + "/mo</b> " + PLAN_LABEL + " sub"
+                   : "no subscription price known for tier " + PLAN_TIER) +
+  (HAS_PROBE ? tile("Projection",
+       projThin ? '<span style="color:var(--ink-3);font-size:17px">Collecting data</span>'
+                : firstOut ? '<span class="' + (firstOut[1].runout - now < 864e5 ? "verdict-bad" : "verdict-warn") +
+                  '" style="font-size:17px">' + firstOut[0] + " out&nbsp;" +
+                  fmt(firstOut[1].runout, { weekday: "short", hour: "2-digit", minute: "2-digit" })
+                    .replace(/ /g, "\u00a0") + "</span>"
+                : '<span class="verdict-ok" style="font-size:19px">Survives to reset</span>',
+       null, projThin
+              ? "Collecting data: needs a few more probe samples before projecting the week."
+              : verdictHTML("Week", pw, weekResetT) +
+                (HAS_SCOPED ? "<br>" + verdictHTML(SCOPED_LABEL, ps, scopedResetT) : "")) : noProbeTile) +
+  '<div class="tile caltile"><div class="label">Daily burn calendar</div>' +
+    '<div class="calbody"><div id="heatmap"></div>' +
+      '<div class="legend heatlegv" id="heat-legend"></div></div>' +
+    '<div class="tip" id="heat-tip"></div></div>';
+
+document.getElementById("main-cap").textContent = !HAS_PROBE
+  ? "Pool percentages and projection need probe samples; none recorded yet."
+  : "Projection: " + (pw.method === "typical"
+      ? MAG_DAYS + " d typical burn × " + DIEL_DAYS + " d time-of-day shape"
+      : "24 h linear fit (fallback)") +
+    " · week " + pw.perDay.toFixed(1) + " %/day" +
+    (HAS_SCOPED ? " · " + SCOPED_LABEL + " " + ps.perDay.toFixed(1) + " %/day" : "") +
+    " · all times " + tzTag();
+document.getElementById("main-legend").style.display = HAS_PROBE ? "" : "none";
+const legScoped = document.getElementById("leg-scoped");
+if (HAS_SCOPED) { legScoped.style.display = ""; legScoped.querySelector(".lbl").textContent = SCOPED_LABEL; }
+else legScoped.style.display = "none";
+document.getElementById("foot").innerHTML =
+  "Generated " + fmtDT(Date.parse(GENERATED_UTC)) + " " + tzTag() + " · probe " + rows.length +
+  " samples · token rows " + trows.length + " · page reloads every 10 min · rebuilt on each " +
+  "<code>claude-burndown update</code>; fetch available when served via <code>claude-burndown serve</code> · " +
+  "% pools are metering-regression estimates, token $ are API list-price equivalents";
+}   // end renderTop()
+
+// ---------- charts ----------
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function niceTicks(t0, t1) {
+  const span = t1 - t0, steps = [36e5, 3 * 36e5, 6 * 36e5, 12 * 36e5, 864e5, 2 * 864e5, 7 * 864e5];
+  const step = steps.find(s => span / s <= 8) || steps[steps.length - 1];
+  const ticks = [];
+  for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) ticks.push(t);
+  return { ticks, step };
+}
+
+function drawChart(mount, tipEl, series, opts) {
+  mount.textContent = "";
+  const W = 1000, H = opts.h || 320, ML = 40, MR = 120, MT = 14, MB = 26;
+  const iw = W - ML - MR, ih = H - MT - MB;
+  const [t0, t1] = opts.domain;
+  const X = t => ML + (t - t0) / (t1 - t0) * iw;
+  const Y = v => MT + (1 - v / 100) * ih;
+  const svg = el("svg", { viewBox: "0 0 " + W + " " + H }, mount);
+
+  for (const v of [0, 25, 50, 75, 100]) {
+    el("line", { x1: ML, x2: W - MR, y1: Y(v), y2: Y(v),
+                 stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg);
+    const lb = el("text", { x: ML - 6, y: Y(v) + 3.5, "text-anchor": "end" }, svg);
+    lb.textContent = v + "%";
+  }
+  const { ticks, step } = niceTicks(t0, t1);
+  for (const t of ticks) {
+    if (t < t0) continue;
+    const lb = el("text", { x: X(t), y: H - 8, "text-anchor": "middle" }, svg);
+    lb.textContent = step >= 864e5 ? fmtD(t) : fmtT(t);
+  }
+  if (opts.resetT && opts.resetT >= t0 && opts.resetT <= t1) {
+    el("line", { x1: X(opts.resetT), x2: X(opts.resetT), y1: MT, y2: MT + ih,
+                 stroke: "var(--ink-3)", "stroke-width": 1, "stroke-dasharray": "2 4", opacity: .75 }, svg);
+    const flip = X(opts.resetT) > W - MR - 150;
+    const lb = el("text", { x: X(opts.resetT) + (flip ? -5 : 5), y: MT + 10,
+                            "text-anchor": flip ? "end" : "start", class: "anno" }, svg);
+    lb.textContent = "resets " + fmtDT(opts.resetT);
+  }
+  const nowX = Math.min(Math.max(now, t0), t1);
+  if (opts.showNow && now >= t0 && now <= t1) {
+    el("line", { x1: X(nowX), x2: X(nowX), y1: MT, y2: MT + ih, stroke: "var(--grid)",
+                 "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+  }
+
+  let outRow = 0;
+  for (const s of series) {
+    let d = "", pen = false, prevT = 0;
+    for (const p of s.pts) {
+      if (p.t < t0 || p.t > t1) { pen = false; continue; }
+      const brk = pen && (p.t - prevT > GAP_MIN * 6e4);
+      d += (pen && !brk ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p.v).toFixed(1);
+      pen = true; prevT = p.t;
+    }
+    el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2,
+                 "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    if (s.proj && s.proj.length > 1) {
+      const pj = s.proj.filter(p => p.t >= t0 && p.t <= t1);
+      if (pj.length > 1) {
+        const pd = pj.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p.v).toFixed(1)).join("");
+        el("path", { d: pd, fill: "none", stroke: s.color, "stroke-width": 2, opacity: .65,
+                     "stroke-dasharray": "6 5", "stroke-linecap": "round" }, svg);
+      }
+      const end = s.proj[s.proj.length - 1];
+      if (s.projOut && end.t <= t1) {
+        el("circle", { cx: X(end.t), cy: Y(end.v), r: 4.5, fill: s.color,
+                       stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+        const lx = Math.min(Math.max(X(end.t), ML + 70), W - MR - 10);
+        const lb = el("text", { x: lx, y: Y(end.v) + 16 + 14 * outRow++,
+                                "text-anchor": "middle", class: "anno" }, svg);
+        lb.textContent = s.name + " 100% · " + fmtDT(end.t);
+      } else if (end.t <= t1 && end.t >= t0) {
+        // survives to reset: mark the projected landing point on the reset line
+        el("circle", { cx: X(end.t), cy: Y(end.v), r: 4, fill: s.color,
+                       stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+        const nearRight = X(end.t) > W - MR - 90;
+        const lb = el("text", { x: X(end.t) + (nearRight ? -8 : 8), y: Y(end.v) - 7,
+                                "text-anchor": nearRight ? "end" : "start", class: "anno" }, svg);
+        lb.textContent = "~" + Math.round(end.v) + "% at reset";
+      }
+    }
+    if (s.trend && s.trend.length > 1) {
+      const tj = s.trend.filter(p => p.t >= t0 && p.t <= t1);
+      if (tj.length > 1) {
+        const td = tj.map((p, i) => (i ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p.v).toFixed(1)).join("");
+        el("path", { d: td, fill: "none", stroke: s.color, "stroke-width": 1.5, opacity: .5,
+                     "stroke-dasharray": "1 4", "stroke-linecap": "round" }, svg);
+      }
+    }
+    const lp = s.pts[s.pts.length - 1];
+    if (lp && lp.t >= t0 && lp.t <= t1) {
+      el("circle", { cx: X(lp.t), cy: Y(lp.v), r: 4, fill: s.color,
+                     stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+      const lb = el("text", { x: X(lp.t) + 9, y: Y(lp.v) + 4, class: "dl" }, svg);
+      lb.textContent = s.name + " " + lp.v + "%";
+    }
+  }
+
+  // label legibility: (1) repel labels off each other vertically, then (2) drop a
+  // card-coloured chip behind each so the plotted curves don't show through the text.
+  (function () {
+    const labs = [...svg.querySelectorAll("text.anno, text.dl")].map(t => {
+      let b; try { b = t.getBBox(); } catch (e) { return null; }
+      return { t, x: b.x, y: b.y, w: b.width, h: b.height, dy: 0 };
+    }).filter(Boolean).sort((a, b) => a.y - b.y);
+    for (let i = 0; i < labs.length; i++)
+      for (let j = 0; j < i; j++) {
+        const a = labs[j], b = labs[i], ay = a.y + a.dy, by = b.y + b.dy;
+        if (b.x < a.x + a.w + 2 && b.x + b.w > a.x - 2 && by < ay + a.h + 1 && by + b.h > ay - 1)
+          b.dy = (ay + a.h + 3) - b.y;
+      }
+    for (const L of labs) if (L.dy) L.t.setAttribute("y", (parseFloat(L.t.getAttribute("y")) || 0) + L.dy);
+    for (const L of labs) {                              // background chip masks curves behind text
+      const bb = L.t.getBBox();
+      const r = el("rect", { x: bb.x - 3, y: bb.y - 1.5, width: bb.width + 6, height: bb.height + 3, rx: 3, fill: "var(--surface-1)", "fill-opacity": .85 });
+      L.t.parentNode.insertBefore(r, L.t);
+    }
+  })();
+
+  // crosshair + shared tooltip
+  const hair = el("line", { y1: MT, y2: MT + ih, stroke: "var(--axis)",
+                            "stroke-width": 1, visibility: "hidden" }, svg);
+  const hit = el("rect", { x: ML, y: MT, width: iw, height: ih, fill: "transparent" }, svg);
+  const base = series[0].pts;
+  hit.addEventListener("pointermove", ev => {
+    const r = svg.getBoundingClientRect();
+    const tx = t0 + ((ev.clientX - r.left) / r.width * W - ML) / iw * (t1 - t0);
+    let best = 0;
+    for (let i = 1; i < base.length; i++)
+      if (Math.abs(base[i].t - tx) < Math.abs(base[best].t - tx)) best = i;
+    const bt = base[best].t;
+    hair.setAttribute("x1", X(bt)); hair.setAttribute("x2", X(bt));
+    hair.setAttribute("visibility", "visible");
+    tipEl.textContent = "";
+    const tt = document.createElement("div"); tt.className = "t";
+    tt.textContent = fmtDT(bt) + " " + tzTag(); tipEl.appendChild(tt);
+    for (const s of series) {
+      let bi = 0;
+      for (let i = 1; i < s.pts.length; i++)
+        if (Math.abs(s.pts[i].t - bt) < Math.abs(s.pts[bi].t - bt)) bi = i;
+      if (Math.abs(s.pts[bi].t - bt) > GAP_MIN * 6e4) continue;
+      const row = document.createElement("div"); row.className = "row";
+      const k = document.createElement("i"); k.style.borderColor = s.color;
+      const b = document.createElement("b"); b.textContent = s.pts[bi].v + "%";
+      const nm = document.createElement("span"); nm.textContent = s.name;
+      row.append(k, b, nm); tipEl.appendChild(row);
+    }
+    tipEl.style.display = "block";
+    const card = tipEl.parentElement, cr = card.getBoundingClientRect();
+    let lx = ev.clientX - cr.left + 14;
+    if (lx + tipEl.offsetWidth > cr.width - 8) lx = ev.clientX - cr.left - tipEl.offsetWidth - 14;
+    tipEl.style.left = lx + "px";
+    tipEl.style.top = Math.min(ev.clientY - cr.top + 12, cr.height - tipEl.offsetHeight - 8) + "px";
+  });
+  hit.addEventListener("pointerleave", () => {
+    tipEl.style.display = "none"; hair.setAttribute("visibility", "hidden");
+  });
+}
+
+// ---------- token chart (stacked $ columns; grouped by model family or machine) ----------
+let tokMode = "model";
+let machFilter = "all";           // scopes the token cards: chart, composition, rhythm
+const tfilt = () => machFilter === "all" ? trows : trows.filter(r => r.machine === machFilter);
+const filtTag = () => machFilter === "all" ? "" : machFilter + " only · ";
+const groupList = () => tokMode === "machine"
+  ? MACHINES.map(m => ({ key: m, color: MACH_META[m].color })) : FAMILIES;
+const groupOf = r => tokMode === "machine" ? r.machine : family(r.model).key;
+
+function drawTokChart(t0, t1) {
+  const mount = document.getElementById("tok-chart"), tipEl = document.getElementById("tok-tip");
+  mount.textContent = "";
+  const GROUPS = groupList();
+  const rowsIn = tfilt().filter(r => r.t >= t0 && r.t <= t1);
+  const bucketMs = (t1 - t0 > 3 * 864e5) ? 6 * 36e5 : 36e5;
+  const base = Math.floor(t0 / bucketMs) * bucketMs;
+  const buckets = new Map();   // bucketStart -> {groupKey: cost}
+  for (const r of rowsIn) {
+    const b = base + Math.floor((r.t - base) / bucketMs) * bucketMs;
+    const o = buckets.get(b) || {};
+    const k = groupOf(r);
+    o[k] = (o[k] || 0) + rowCost(r);
+    buckets.set(b, o);
+  }
+  const W = 1000, H = 220, ML = 46, MR = 20, MT = 12, MB = 26;
+  const iw = W - ML - MR, ih = H - MT - MB;
+  const X = t => ML + (t - t0) / (t1 - t0) * iw;
+  let maxV = 0;
+  for (const o of buckets.values()) maxV = Math.max(maxV, Object.values(o).reduce((a, b) => a + b, 0));
+  if (!maxV) maxV = 1;
+  const pow = Math.pow(10, Math.floor(Math.log10(maxV)));
+  const yMax = [1, 2, 5, 10].map(m => m * pow).find(v => v >= maxV);
+  const Y = v => MT + (1 - v / yMax) * ih;
+  const svg = el("svg", { viewBox: "0 0 " + W + " " + H }, mount);
+  for (let i = 0; i <= 4; i++) {
+    const v = yMax * i / 4;
+    el("line", { x1: ML, x2: W - MR, y1: Y(v), y2: Y(v),
+                 stroke: i === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg);
+    const lb = el("text", { x: ML - 6, y: Y(v) + 3.5, "text-anchor": "end" }, svg);
+    lb.textContent = fmtUSD(v);
+  }
+  const { ticks, step } = niceTicks(t0, t1);
+  for (const t of ticks) {
+    const lb = el("text", { x: X(t), y: H - 8, "text-anchor": "middle" }, svg);
+    lb.textContent = step >= 864e5 ? fmtD(t) : fmtT(t);
+  }
+  const slotW = iw * bucketMs / (t1 - t0);
+  const bw = Math.min(24, Math.max(2, slotW - 2));
+  const keys = [...buckets.keys()].sort((a, b) => a - b);
+  for (const b of keys) {
+    const o = buckets.get(b);
+    let cum = 0;
+    const cx = X(b + bucketMs / 2);
+    for (const f of GROUPS) {
+      const v = o[f.key];
+      if (!v) continue;
+      const y1 = Y(cum), y2 = Y(cum + v);
+      const h = Math.max(0, y1 - y2 - (cum > 0 ? 2 : 0));   // 2px surface gap between segments
+      if (h > 0)
+        el("rect", { x: cx - bw / 2, y: y1 - h, width: bw, height: h, fill: gfill(f.color) }, svg);
+      cum += v;
+    }
+  }
+  // hover: nearest bucket
+  const hair = el("line", { y1: MT, y2: MT + ih, stroke: "var(--axis)",
+                            "stroke-width": 1, visibility: "hidden" }, svg);
+  const hit = el("rect", { x: ML, y: MT, width: iw, height: ih, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", ev => {
+    if (!keys.length) return;
+    const r = svg.getBoundingClientRect();
+    const tx = t0 + ((ev.clientX - r.left) / r.width * W - ML) / iw * (t1 - t0);
+    let best = keys[0];
+    for (const k of keys) if (Math.abs(k + bucketMs / 2 - tx) < Math.abs(best + bucketMs / 2 - tx)) best = k;
+    hair.setAttribute("x1", X(best + bucketMs / 2)); hair.setAttribute("x2", X(best + bucketMs / 2));
+    hair.setAttribute("visibility", "visible");
+    const o = buckets.get(best);
+    tipEl.textContent = "";
+    const tt = document.createElement("div"); tt.className = "t";
+    tt.textContent = fmtDT(best) + (bucketMs > 36e5 ? " +" + bucketMs / 36e5 + "h" : "") + " " + tzTag();
+    tipEl.appendChild(tt);
+    let tot = 0;
+    for (const f of GROUPS) {
+      if (!o[f.key]) continue;
+      tot += o[f.key];
+      const row = document.createElement("div"); row.className = "row";
+      const k = document.createElement("i"); k.className = "sw";
+      k.style.borderColor = f.color; k.style.background = f.color;
+      k.style.width = "10px"; k.style.height = "10px"; k.style.borderRadius = "3px";
+      const b2 = document.createElement("b"); b2.textContent = fmtUSD(o[f.key]);
+      const nm = document.createElement("span"); nm.textContent = f.key;
+      row.append(k, b2, nm); tipEl.appendChild(row);
+    }
+    const trow = document.createElement("div"); trow.className = "row";
+    const bb = document.createElement("b"); bb.textContent = fmtUSD(tot);
+    const nn = document.createElement("span"); nn.textContent = "total";
+    trow.append(bb, nn); tipEl.appendChild(trow);
+    tipEl.style.display = "block";
+    const card = tipEl.parentElement, cr = card.getBoundingClientRect();
+    let lx = ev.clientX - cr.left + 14;
+    if (lx + tipEl.offsetWidth > cr.width - 8) lx = ev.clientX - cr.left - tipEl.offsetWidth - 14;
+    tipEl.style.left = lx + "px";
+    tipEl.style.top = Math.min(ev.clientY - cr.top + 12, cr.height - tipEl.offsetHeight - 8) + "px";
+  });
+  hit.addEventListener("pointerleave", () => {
+    tipEl.style.display = "none"; hair.setAttribute("visibility", "hidden");
+  });
+
+  // caption + legend for the same range
+  let sIn = 0, sOut = 0, sCr = 0, sCc = 0, sMsg = 0, sCost = 0;
+  const present = new Set();
+  for (const r of rowsIn) {
+    sIn += r.inp; sOut += r.out; sCr += r.cr; sCc += r.cc; sMsg += r.msgs; sCost += rowCost(r);
+    present.add(groupOf(r));
+  }
+  document.getElementById("tok-cap").textContent = rowsIn.length
+    ? filtTag() + "range total ≈ " + fmtUSD(sCost) + " API-equiv (list price, cache-adjusted) · " +
+      sMsg.toLocaleString() + " msgs · in " + fmtTok(sIn) + " + cache-write " + fmtTok(sCc) +
+      " + cache-read " + fmtTok(sCr) + " · out " + fmtTok(sOut) + " · buckets of " + bucketMs / 36e5 + " h"
+    : "No token data in this range yet.";
+  const leg = document.getElementById("tok-legend");
+  leg.textContent = "";
+  for (const f of GROUPS) {
+    if (!present.has(f.key)) continue;
+    const k = document.createElement("span"); k.className = "k";
+    const i = document.createElement("i"); i.className = "sw"; i.style.background = f.color;
+    k.append(i, document.createTextNode(f.key));
+    leg.appendChild(k);
+  }
+}
+
+// ---------- donuts + per-model / per-machine tables ----------
+function donut(mount, title, shares, centerText) {   // shares: [{label,color,v}]
+  mount.textContent = "";
+  const W = 300, H = 210, cx = 150, cy = 105, R = 74, r = 46;
+  const svg = el("svg", { viewBox: "0 0 " + W + " " + H, style: "max-width:300px" }, mount);
+  const total = shares.reduce((s, x) => s + x.v, 0);
+  if (!total) return;
+  let a0 = -Math.PI / 2;
+  for (const s of shares) {
+    const frac = s.v / total;
+    const a1 = a0 + frac * 2 * Math.PI;
+    const large = frac > 0.5 ? 1 : 0;
+    const p = (a, rad) => (cx + rad * Math.cos(a)).toFixed(2) + " " + (cy + rad * Math.sin(a)).toFixed(2);
+    const d = frac >= 0.999
+      ? `M ${p(-Math.PI / 2, R)} A ${R} ${R} 0 1 1 ${p(Math.PI / 2, R)} A ${R} ${R} 0 1 1 ${p(-Math.PI / 2, R)}` +
+        ` M ${p(-Math.PI / 2, r)} A ${r} ${r} 0 1 0 ${p(Math.PI / 2, r)} A ${r} ${r} 0 1 0 ${p(-Math.PI / 2, r)}`
+      : `M ${p(a0, R)} A ${R} ${R} 0 ${large} 1 ${p(a1, R)} L ${p(a1, r)} A ${r} ${r} 0 ${large} 0 ${p(a0, r)} Z`;
+    el("path", { d, fill: gfill(s.color), stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+    // direct label for slices >= 8%
+    if (frac >= 0.08) {
+      const mid = (a0 + a1) / 2, lr = R + 13;
+      const lb = el("text", { x: cx + lr * Math.cos(mid), y: cy + lr * Math.sin(mid) + 3,
+                              "text-anchor": Math.cos(mid) > 0.3 ? "start" : Math.cos(mid) < -0.3 ? "end" : "middle",
+                              class: "anno" }, svg);
+      lb.textContent = s.label + " " + Math.round(frac * 100) + "%";
+    }
+    a0 = a1;
+  }
+  const c1 = el("text", { x: cx, y: cy - 2, "text-anchor": "middle", class: "dl" }, svg);
+  c1.textContent = centerText;
+  const c2 = el("text", { x: cx, y: cy + 13, "text-anchor": "middle" }, svg);
+  c2.textContent = title;
+}
+
+function renderBreakdown(rowsIn) {
+  // per-model aggregation
+  const byModel = new Map(), byMach = new Map();
+  let total = 0;
+  for (const r of rowsIn) {
+    const c = rowCost(r);
+    total += c;
+    const m = byModel.get(r.model) ||
+      { model: r.model, msgs: 0, inp: 0, cc: 0, cr: 0, out: 0, cost: 0 };
+    m.msgs += r.msgs; m.inp += r.inp; m.cc += r.cc; m.cr += r.cr; m.out += r.out; m.cost += c;
+    byModel.set(r.model, m);
+    const k = byMach.get(r.machine) || { msgs: 0, out: 0, cost: 0 };
+    k.msgs += r.msgs; k.out += r.out; k.cost += c;
+    byMach.set(r.machine, k);
+  }
+  const models = [...byModel.values()].sort((a, b) => b.cost - a.cost);
+  const tokOf = m => m.inp + m.cc + m.cr + m.out;
+  donut(document.getElementById("pie-tok"), "of tokens",
+        models.map(m => ({ label: family(m.model).key, color: family(m.model).color, v: tokOf(m) })),
+        fmtTok(models.reduce((s, m) => s + tokOf(m), 0)));
+  donut(document.getElementById("pie-cost"), "of cost",
+        models.map(m => ({ label: family(m.model).key, color: family(m.model).color, v: m.cost })),
+        fmtUSD(total));
+
+  // per-machine table (with sessions/agents from day rows in range)
+  const mt = document.getElementById("machtable");
+  mt.textContent = "";
+  let hr = document.createElement("tr");
+  for (const h of ["Machine", "Msgs", "Output", "≈$", "Share"]) {
+    const th = document.createElement("th"); th.textContent = h; hr.appendChild(th);
+  }
+  mt.appendChild(hr);
+  for (const m of MACHINES) {
+    const a = byMach.get(m); if (!a) continue;
+    const tr = document.createElement("tr");
+    const td0 = document.createElement("td");
+    const dot = document.createElement("span"); dot.className = "kdot";
+    dot.style.background = MACH_META[m].color;
+    td0.append(dot, document.createTextNode(m)); tr.appendChild(td0);
+    for (const v of [a.msgs.toLocaleString(), fmtTok(a.out), fmtUSD(a.cost),
+                     (total ? Math.round(a.cost / total * 100) : 0) + "%"]) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    }
+    mt.appendChild(tr);
+  }
+
+  // per-model table
+  const tbl = document.getElementById("modeltable");
+  tbl.textContent = "";
+  hr = document.createElement("tr");
+  for (const h of ["Model", "Msgs", "Input", "Cache write", "Cache read", "Output", "Out:In", "≈$", "Share"]) {
+    const th = document.createElement("th"); th.textContent = h; hr.appendChild(th);
+  }
+  tbl.appendChild(hr);
+  for (const a of models) {
+    const tr = document.createElement("tr");
+    const td0 = document.createElement("td");
+    const dot = document.createElement("span"); dot.className = "kdot";
+    dot.style.background = family(a.model).color;
+    td0.append(dot, document.createTextNode(a.model)); tr.appendChild(td0);
+    const ratio = a.inp + a.cc > 0 ? (a.out / (a.inp + a.cc)).toFixed(2) : "-";
+    for (const v of [a.msgs.toLocaleString(), fmtTok(a.inp), fmtTok(a.cc), fmtTok(a.cr),
+                     fmtTok(a.out), ratio, fmtUSD(a.cost),
+                     (total ? Math.round(a.cost / total * 100) : 0) + "%"]) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    }
+    tbl.appendChild(tr);
+  }
+}
+
+// ---------- daily rhythm: hour-of-day profile + per-day table ----------
+function renderRhythm(t0, t1) {
+  const rowsIn = tfilt().filter(r => r.t >= t0 && r.t <= t1);
+  // $ by UK hour-of-day
+  const hourCost = new Array(24).fill(0);
+  const dayAgg = new Map();   // UTC day string -> {cost,msgs,inp,cc,out, hours(UK hour->cost)}
+  for (const r of rowsIn) {
+    const h = hourOf(r.t);
+    const c = rowCost(r);
+    hourCost[h % 24] += c;
+    const dk = new Date(r.t).toISOString().slice(0, 10);   // UTC day, matches days_*.csv
+    const d = dayAgg.get(dk) || { t: Date.parse(dk + "T12:00:00Z"), cost: 0, msgs: 0,
+                                  inp: 0, cc: 0, out: 0, hours: new Array(24).fill(0) };
+    d.cost += c; d.msgs += r.msgs; d.inp += r.inp; d.cc += r.cc; d.out += r.out;
+    d.hours[h % 24] += c;
+    dayAgg.set(dk, d);
+  }
+  const peak = hourCost.indexOf(Math.max(...hourCost));
+  document.getElementById("rhythm-cap").textContent = rowsIn.length
+    ? filtTag() + "Left: $ by " + tzTag() + " hour of day (whole range), peak " + String(peak).padStart(2, "0") +
+      ":00–" + String((peak + 1) % 24).padStart(2, "0") + ":00. Right: per-day totals (UTC days)."
+    : "No token data in range.";
+
+  // hour-of-day columns
+  const mount = document.getElementById("hour-chart");
+  mount.textContent = "";
+  const W = 500, H = 210, ML = 44, MR = 8, MT = 10, MB = 22;
+  const iw = W - ML - MR, ih = H - MT - MB;
+  const maxV = Math.max(...hourCost, 1e-9);
+  const pow = Math.pow(10, Math.floor(Math.log10(maxV)));
+  const yMax = [1, 2, 5, 10].map(m => m * pow).find(v => v >= maxV);
+  const svg = el("svg", { viewBox: "0 0 " + W + " " + H }, mount);
+  for (let i = 0; i <= 2; i++) {
+    const v = yMax * i / 2, y = MT + (1 - v / yMax) * ih;
+    el("line", { x1: ML, x2: W - MR, y1: y, y2: y,
+                 stroke: i === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg);
+    const lb = el("text", { x: ML - 5, y: y + 3.5, "text-anchor": "end" }, svg);
+    lb.textContent = fmtUSD(v);
+  }
+  const bw = Math.min(24, iw / 24 - 2);
+  for (let h = 0; h < 24; h++) {
+    const x = ML + (h + 0.5) / 24 * iw;
+    const bh = hourCost[h] / yMax * ih;
+    if (bh > 0)
+      el("rect", { x: x - bw / 2, y: MT + ih - bh, width: bw, height: bh,
+                   rx: 2, fill: h === peak ? gfill("var(--scoped)") : gfill("var(--week)") }, svg);
+    if (h % 3 === 0) {
+      const lb = el("text", { x, y: H - 6, "text-anchor": "middle" }, svg);
+      lb.textContent = String(h).padStart(2, "0");
+    }
+  }
+
+  // per-day table (sessions/agents from drows, all machines summed per UTC day)
+  const dayAct = new Map();
+  for (const d of drows) {
+    if (d.t < t0 - 864e5 || d.t > t1) continue;
+    if (machFilter !== "all" && d.machine !== machFilter) continue;
+    const a = dayAct.get(d.day) || { sessions: 0, agents: 0 };
+    a.sessions += d.sessions; a.agents += d.agents;
+    dayAct.set(d.day, a);
+  }
+  const tbl = document.getElementById("daytable");
+  tbl.textContent = "";
+  const hr = document.createElement("tr");
+  for (const h of ["Day", "≈$", "Msgs", "Sessions", "Agents", "Out:In", "Peak"]) {
+    const th = document.createElement("th"); th.textContent = h; hr.appendChild(th);
+  }
+  tbl.appendChild(hr);
+  const days = [...dayAgg.entries()].sort((a, b) => b[1].t - a[1].t);
+  for (const [dk, d] of days) {
+    const act = dayAct.get(dk) || { sessions: "-", agents: "-" };
+    const ph = d.hours.indexOf(Math.max(...d.hours));
+    const tr = document.createElement("tr");
+    for (const v of [fmtD(d.t), fmtUSD(d.cost), d.msgs.toLocaleString(),
+                     act.sessions, act.agents,
+                     d.inp + d.cc > 0 ? (d.out / (d.inp + d.cc)).toFixed(2) : "-",
+                     String(ph).padStart(2, "0") + ":00"]) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    }
+    tbl.appendChild(tr);
+  }
+}
+
+// ---------- daily burn calendar (GitHub-contribution-style grid) ----------
+// Always spans all recorded days (ignores the range selector); respects machine filter + display tz.
+function renderHeatmap() {
+  const mount = document.getElementById("heatmap"), tipEl = document.getElementById("heat-tip");
+  mount.textContent = "";
+  const dkFmt = new Intl.DateTimeFormat("en-CA",
+    Object.assign({ year: "numeric", month: "2-digit", day: "2-digit" }, dispTZ === "auto" ? {} : { timeZone: dispTZ }));
+  const dayKey = t => dkFmt.format(t).replace(/[^0-9-]/g, "");   // iOS Intl emits invisible chars
+  const byDay = new Map();
+  for (const r of tfilt()) {
+    const k = dayKey(r.t);
+    const o = byDay.get(k) || { cost: 0, msgs: 0, out: 0 };
+    o.cost += rowCost(r); o.msgs += r.msgs; o.out += r.out;
+    byDay.set(k, o);
+  }
+  const leg = document.getElementById("heat-legend");
+  leg.textContent = "";
+  if (!byDay.size) { return; }
+  const anchor = k => { const [y, m, d] = k.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+  const keys = [...byDay.keys()].sort();
+  const first = anchor(keys[0]), today = anchor(dayKey(now));
+  const start = first - ((new Date(first).getUTCDay() + 6) % 7) * 864e5;   // snap back to Monday
+  const nDays = Math.round((today - start) / 864e5) + 1;
+  const vals = [...byDay.values()].map(o => o.cost).filter(v => v > 0).sort((a, b) => a - b);
+  const q = p => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))];
+  const th = [q(0.25), q(0.5), q(0.75)];
+  const lvl = v => v <= 0 ? 0 : v <= th[0] ? 1 : v <= th[1] ? 2 : v <= th[2] ? 3 : 4;
+  const CELL = 16, P = CELL + 3, MT = 18, ML = 30;
+  const weeks = Math.ceil(nDays / 7);
+  const W = ML + weeks * P + 2, H = MT + 7 * P + 2;
+  const svg = el("svg", { viewBox: "0 0 " + W + " " + H, style: "max-width:" + W + "px" }, mount);
+  for (const [lb, i] of [["Mon", 0], ["Wed", 2], ["Fri", 4]]) {
+    const t = el("text", { x: ML - 5, y: MT + i * P + CELL - 3, "text-anchor": "end" }, svg);
+    t.textContent = lb;
+  }
+  const monF = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+  const dayF = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  let lastM = -1;
+  for (let i = 0; i < nDays; i++) {
+    const t = start + i * 864e5, w = (i / 7) | 0, row = i % 7;
+    const iso = new Date(t).toISOString().slice(0, 10);
+    if (row === 0 && new Date(t).getUTCMonth() !== lastM) {
+      lastM = new Date(t).getUTCMonth();
+      const lb = el("text", { x: ML + w * P, y: MT - 6 }, svg);
+      lb.textContent = monF.format(t);
+    }
+    const o = byDay.get(iso);
+    const rect = el("rect", { x: ML + w * P, y: MT + row * P, width: CELL, height: CELL, rx: 3,
+                              fill: "var(--heat" + lvl(o ? o.cost : 0) + ")" }, svg);
+    rect.addEventListener("pointerenter", ev => {
+      rect.setAttribute("stroke", "var(--ink-2)"); rect.setAttribute("stroke-width", "1.5");
+      tipEl.textContent = "";
+      const tt = document.createElement("div"); tt.className = "t";
+      tt.textContent = dayF.format(t) + (dispTZ === "auto" ? "" : " · " + tzTag() + " day");
+      tipEl.appendChild(tt);
+      const r2 = document.createElement("div"); r2.className = "row";
+      const b = document.createElement("b"); b.textContent = o ? fmtUSD(o.cost) : "$0";
+      const nm = document.createElement("span");
+      nm.textContent = o ? o.msgs.toLocaleString() + " msgs · out " + fmtTok(o.out) : "no recorded burn";
+      r2.append(b, nm); tipEl.appendChild(r2);
+      tipEl.style.display = "block";
+      const card = tipEl.parentElement, cr = card.getBoundingClientRect();
+      let lx = ev.clientX - cr.left + 14;
+      if (lx + tipEl.offsetWidth > cr.width - 8) lx = ev.clientX - cr.left - tipEl.offsetWidth - 14;
+      tipEl.style.left = lx + "px";
+      tipEl.style.top = Math.min(ev.clientY - cr.top + 12, cr.height - tipEl.offsetHeight - 8) + "px";
+    });
+    rect.addEventListener("pointerleave", () => {
+      rect.removeAttribute("stroke"); tipEl.style.display = "none";
+    });
+  }
+  // vertical less→more scale (compact; keeps the heatmap area wide for future days)
+  const more = document.createElement("span"); more.className = "k"; more.textContent = "more";
+  leg.appendChild(more);
+  for (let i = 4; i >= 0; i--) {
+    const s = document.createElement("i");
+    s.style.cssText = "background:var(--heat" + i + ");width:13px;height:13px;border-radius:3px;display:block";
+    leg.appendChild(s);
+  }
+  const less = document.createElement("span"); less.className = "k"; less.textContent = "less";
+  leg.appendChild(less);
+}
+
+function projPts(key, p, resetT) {
+  if (!p.curve || p.curve.length < 2) return { proj: null, out: false };
+  return { proj: p.curve, out: p.out };
+}
+
+// Zero-lag trend curve: centered Gaussian smooth of the current week window.
+// A causal EMA always trails a rising series (reads as a laggy shadow); since we
+// have the whole series (not a live feed) we smooth symmetrically, so the curve
+// sits ON the data. sigma = TREND_SIGMA_H; kernel truncated at ±3σ.
+function trendPts(key) {
+  if (curWin.length < 3) return null;
+  const sigma = TREND_SIGMA_H * 36e5, cut = 3 * sigma;
+  const out = [];
+  for (let i = 0; i < curWin.length; i++) {
+    const ti = curWin[i].t;
+    let sw = 0, sv = 0;
+    for (let j = 0; j < curWin.length; j++) {
+      const dt = curWin[j].t - ti;
+      if (dt < -cut) continue;
+      if (dt > cut) break;                                // curWin is time-sorted
+      const z = dt / sigma, w = Math.exp(-0.5 * z * z);
+      sw += w; sv += w * curWin[j][key];
+    }
+    out.push({ t: ti, v: sw ? sv / sw : curWin[i][key] });
+  }
+  return out.length > 1 ? out : null;
+}
+
+// ---------- week-over-week pacing (cumulative $ since each weekly reset) ----------
+function valAt(pts, x) {                     // step value of a cumulative curve at elapsed x
+  let v = pts.length ? pts[0].v : 0;
+  for (const p of pts) { if (p.x <= x) v = p.v; else break; }
+  return v;
+}
+function renderWoW() {
+  const mount = document.getElementById("wow-chart"), tipEl = document.getElementById("wow-tip");
+  const cap = document.getElementById("wow-cap"), leg = document.getElementById("wow-legend");
+  mount.textContent = ""; leg.textContent = ""; tipEl.style.display = "none";
+  const WEEK = 7 * 864e5, Hstep = 36e5;
+  if (!weekResetT) { cap.textContent = "No weekly reset info, cannot align weeks."; return; }
+  const curStart = weekResetT - WEEK;                       // current week's reset (start)
+  const earliest = trows.length ? trows[0].t : now;
+  const rowsAll = tfilt();
+  const weeks = [];
+  for (let k = 0; k < 5; k++) {
+    const s = curStart - k * WEEK;
+    if (s < earliest - Hstep) break;                        // don't show weeks token history can't cover
+    const e = s + WEEK, endT = Math.min(e, now);
+    const hrs = Math.max(1, Math.ceil((endT - s) / Hstep));
+    const inc = new Array(hrs + 1).fill(0);
+    let any = false;
+    for (const r of rowsAll) {
+      if (r.t < s || r.t >= e) continue;
+      const h = Math.floor((r.t - s) / Hstep);
+      if (h >= 0 && h <= hrs) { inc[h] += rowCost(r); any = true; }
+    }
+    if (!any) continue;
+    const pts = []; let cum = 0;
+    for (let h = 0; h <= hrs; h++) { cum += inc[h]; pts.push({ x: h * Hstep, v: cum }); }
+    weeks.push({ start: s, current: k === 0, pts, total: cum });
+  }
+  if (!weeks.length) { cap.textContent = "No weekly token history yet."; return; }
+  const W = 1000, H = 240, ML = 46, MR = 16, MT = 12, MB = 26;
+  const iw = W - ML - MR, ih = H - MT - MB;
+  const X = x => ML + x / WEEK * iw;
+  let maxV = 0; for (const w of weeks) maxV = Math.max(maxV, w.total);
+  const pow = Math.pow(10, Math.floor(Math.log10(maxV || 1)));
+  const yMax = [1, 2, 5, 10].map(m => m * pow).find(v => v >= maxV) || (maxV || 1);
+  const Y = v => MT + (1 - v / yMax) * ih;
+  const svg = el("svg", { viewBox: "0 0 " + W + " " + H }, mount);
+  for (let i = 0; i <= 4; i++) {
+    const v = yMax * i / 4;
+    el("line", { x1: ML, x2: W - MR, y1: Y(v), y2: Y(v),
+                 stroke: i === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg);
+    const lb = el("text", { x: ML - 6, y: Y(v) + 3.5, "text-anchor": "end" }, svg);
+    lb.textContent = fmtUSD(v);
+  }
+  for (let d = 0; d < 7; d++) {                              // weekday ticks of the current week
+    const lb = el("text", { x: X(d * 864e5), y: H - 8, "text-anchor": "middle" }, svg);
+    lb.textContent = fmt(curStart + d * 864e5, { weekday: "short" });
+  }
+  const nowX = now - curStart;
+  if (nowX >= 0 && nowX <= WEEK)
+    el("line", { x1: X(nowX), x2: X(nowX), y1: MT, y2: MT + ih, stroke: "var(--grid)",
+                 "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+  const priors = weeks.filter(w => !w.current);
+  priors.forEach((w, idx) => {
+    const op = Math.max(0.22, 0.5 - idx * 0.1);
+    const d = w.pts.map((p, i) => (i ? "L" : "M") + X(p.x).toFixed(1) + " " + Y(p.v).toFixed(1)).join("");
+    el("path", { d, fill: "none", stroke: "var(--ink-3)", "stroke-width": 1.5, opacity: op }, svg);
+  });
+  const curw = weeks.find(w => w.current);
+  if (curw) {
+    const d = curw.pts.map((p, i) => (i ? "L" : "M") + X(p.x).toFixed(1) + " " + Y(p.v).toFixed(1)).join("");
+    el("path", { d, fill: "none", stroke: "var(--week)", "stroke-width": 2.5, "stroke-linecap": "round" }, svg);
+    const lp = curw.pts[curw.pts.length - 1];
+    el("circle", { cx: X(lp.x), cy: Y(lp.v), r: 4, fill: "var(--week)",
+                   stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+    // persistent current-value label (matches the .dl labels + chip masking elsewhere)
+    const lx = X(lp.x), ly = Y(lp.v), near = lx > W - MR - 78;
+    const tl = el("text", { x: lx + (near ? -8 : 8), y: ly - 6 < MT + 10 ? ly + 15 : ly - 6,
+                            "text-anchor": near ? "end" : "start", class: "dl" }, svg);
+    tl.textContent = fmtUSD(lp.v);
+    const bb = tl.getBBox();
+    svg.insertBefore(el("rect", { x: bb.x - 3, y: bb.y - 1.5, width: bb.width + 6, height: bb.height + 3, rx: 3, fill: "var(--surface-1)", "fill-opacity": .85 }), tl);
+  }
+  const legItem = (label, color, op) => {
+    const k = document.createElement("span"); k.className = "k";
+    const i = document.createElement("i"); i.style.borderColor = color; if (op) i.style.opacity = op;
+    k.append(i, document.createTextNode(label)); leg.appendChild(k);
+  };
+  legItem("This week (" + fmtD(curStart) + ")", "var(--week)");
+  priors.forEach((w, idx) => legItem(fmtD(w.start), "var(--ink-3)", Math.max(0.22, 0.5 - idx * 0.1)));
+  let pace = "";
+  if (curw && priors.length) {
+    const atSame = valAt(priors[0].pts, nowX), curNow = curw.pts[curw.pts.length - 1].v;
+    if (atSame > 0) {
+      const pct = Math.round((curNow / atSame - 1) * 100);
+      pace = " · pacing " + (pct >= 0 ? "+" : "") + pct + "% vs last week at this point";
+    }
+  }
+  cap.textContent = filtTag() + "Cumulative API-equiv $ since each weekly reset (Thu). Current week bold" + pace + ".";
+  const hair = el("line", { y1: MT, y2: MT + ih, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const hit = el("rect", { x: ML, y: MT, width: iw, height: ih, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", ev => {
+    const r = svg.getBoundingClientRect();
+    let x = ((ev.clientX - r.left) / r.width * W - ML) / iw * WEEK;
+    x = Math.max(0, Math.min(WEEK, x));
+    hair.setAttribute("x1", X(x)); hair.setAttribute("x2", X(x)); hair.setAttribute("visibility", "visible");
+    tipEl.textContent = "";
+    const tt = document.createElement("div"); tt.className = "t";
+    tt.textContent = fmt(curStart + x, { weekday: "short", hour: "2-digit", minute: "2-digit" }) + " into week";
+    tipEl.appendChild(tt);
+    for (const w of weeks) {
+      const row = document.createElement("div"); row.className = "row";
+      const i = document.createElement("i"); i.style.borderColor = w.current ? "var(--week)" : "var(--ink-3)";
+      const b = document.createElement("b"); b.textContent = fmtUSD(valAt(w.pts, x));
+      const nm = document.createElement("span"); nm.textContent = w.current ? "this week" : fmtD(w.start);
+      row.append(i, b, nm); tipEl.appendChild(row);
+    }
+    tipEl.style.display = "block";
+    const card = tipEl.parentElement, cr = card.getBoundingClientRect();
+    let lx = ev.clientX - cr.left + 14;
+    if (lx + tipEl.offsetWidth > cr.width - 8) lx = ev.clientX - cr.left - tipEl.offsetWidth - 14;
+    tipEl.style.left = lx + "px";
+    tipEl.style.top = Math.min(ev.clientY - cr.top + 12, cr.height - tipEl.offsetHeight - 8) + "px";
+  });
+  hit.addEventListener("pointerleave", () => { tipEl.style.display = "none"; hair.setAttribute("visibility", "hidden"); });
+}
+
+// ---------- unit economics + burn concentration (selected range) ----------
+function ratioStr(a, b) {              // "N : 1" or "1 : N" with the smaller side normalised to 1
+  if (!a || !b) return "-";
+  const r = a >= b ? a / b : b / a;
+  const s = r >= 5 ? Math.round(r) : r.toFixed(1);
+  return a >= b ? s + " : 1" : "1 : " + s;
+}
+function twoColTable(id, headers, rows) {
+  const tbl = document.getElementById(id); tbl.textContent = "";
+  const hr = document.createElement("tr");
+  for (const h of headers) { const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); }
+  tbl.appendChild(hr);
+  for (const [k, v] of rows) {
+    const tr = document.createElement("tr");
+    const a = document.createElement("td"); a.textContent = k; tr.appendChild(a);
+    const b = document.createElement("td"); b.textContent = v; tr.appendChild(b);
+    tbl.appendChild(tr);
+  }
+}
+function renderEfficiency(t0, t1) {
+  const rowsIn = tfilt().filter(r => r.t >= t0 && r.t <= t1);
+  let sCost = 0, sMsg = 0, sIn = 0, sOut = 0, sTok = 0;
+  for (const r of rowsIn) {
+    sCost += rowCost(r); sMsg += r.msgs; sIn += r.inp + r.cc; sOut += r.out;
+    sTok += r.inp + r.cc + r.cr + r.out;
+  }
+  let sessions = 0, agents = 0, human = 0;
+  for (const d of drows) {
+    if (d.t < t0 - 864e5 || d.t > t1) continue;
+    if (machFilter !== "all" && d.machine !== machFilter) continue;
+    sessions += d.sessions; agents += d.agents; human += d.human;
+  }
+  document.getElementById("eff-cap").textContent = rowsIn.length
+    ? filtTag() + "Per-unit cost and how concentrated the burn is, over the selected range. Sessions/agents are per-UTC-day counts."
+    : "No token data in this range.";
+  twoColTable("unittable", ["Unit economics", "Value"], [
+    ["API-equiv $ (range)", fmtUSD(sCost)],
+    ["$ / message", sMsg ? fmtUSD(sCost / sMsg) : "-"],
+    ["$ / session", sessions ? fmtUSD(sCost / sessions) : "-"],
+    ["Msgs / session", sessions ? (sMsg / sessions).toFixed(1) : "-"],
+    ["You : AI (messages)", (human && sMsg) ? ratioStr(human, sMsg) : "-"],
+    ["Tokens / session", sessions ? fmtTok(sTok / sessions) : "-"],
+    ["Agents / session", sessions ? (agents / sessions).toFixed(2) : "-"],
+    ["Input : Output (tokens)", ratioStr(sIn, sOut)],
+    ["Blended $ / Mtok", sTok ? fmtUSD(sCost / (sTok / 1e6)) : "-"],
+  ]);
+  // concentration over hourly $ buckets
+  const hb = new Map();
+  for (const r of rowsIn) { const h = Math.floor(r.t / 36e5); hb.set(h, (hb.get(h) || 0) + rowCost(r)); }
+  const elapsedHrs = Math.max(1, Math.round((Math.min(t1, now) - t0) / 36e5));
+  const vals = [...hb.values()], activeHrs = vals.length;
+  const tot = vals.reduce((a, b) => a + b, 0);
+  const sorted = vals.slice().sort((a, b) => b - a);
+  const top1 = sorted[0] || 0, top3 = sorted.slice(0, 3).reduce((a, b) => a + b, 0);
+  const full = vals.concat(new Array(Math.max(0, elapsedHrs - activeHrs)).fill(0));
+  const mean = full.reduce((a, b) => a + b, 0) / full.length;
+  const cov = mean > 0 ? Math.sqrt(full.reduce((a, b) => a + (b - mean) * (b - mean), 0) / full.length) / mean : 0;
+  const gs = full.slice().sort((a, b) => a - b), n = gs.length;   // Gini
+  let sx = 0, wsum = 0;
+  for (let i = 0; i < n; i++) { sx += gs[i]; wsum += (2 * (i + 1) - n - 1) * gs[i]; }
+  const gini = sx > 0 ? wsum / (n * sx) : 0;
+  let peakH = null, peakV = 0;
+  for (const [h, v] of hb) if (v > peakV) { peakV = v; peakH = h; }
+  twoColTable("conctable", ["Burn concentration", "Value"], [
+    ["Peak hour", peakH != null ? fmtUSD(peakV) + " @ " + fmt(peakH * 36e5, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "-"],
+    ["Top-3 hours", tot ? Math.round(top3 / tot * 100) + "% of burn" : "-"],
+    ["Top hour", tot ? Math.round(top1 / tot * 100) + "%" : "-"],
+    ["Gini (concentration)", tot ? gini.toFixed(2) : "-"],
+    ["Burstiness (σ/μ)", mean > 0 ? cov.toFixed(2) + "×" : "-"],
+    ["Active hours", activeHrs + " / " + elapsedHrs + " (" + Math.round(activeHrs / elapsedHrs * 100) + "%)"],
+  ]);
+  drawSortedBars(sorted);
+}
+function drawSortedBars(sorted) {
+  const mount = document.getElementById("conc-chart"); mount.textContent = "";
+  const data = sorted.slice(0, 48);
+  if (!data.length) return;
+  const W = 500, H = 118, ML = 42, MR = 8, MT = 8, MB = 16, iw = W - ML - MR, ih = H - MT - MB;
+  const maxV = data[0] || 1;
+  const svg = el("svg", { viewBox: "0 0 " + W + " " + H }, mount);
+  el("line", { x1: ML, x2: W - MR, y1: MT + ih, y2: MT + ih, stroke: "var(--axis)", "stroke-width": 1 }, svg);
+  const yl = el("text", { x: ML - 5, y: MT + 4, "text-anchor": "end" }, svg); yl.textContent = fmtUSD(maxV);
+  const bw = iw / data.length;
+  data.forEach((v, i) => {
+    const h = v / maxV * ih;
+    el("rect", { x: ML + i * bw, y: MT + ih - h, width: Math.max(1, bw - 1), height: h, fill: gfill("var(--week)") }, svg);
+  });
+  const cap = el("text", { x: ML, y: H - 3, "text-anchor": "start", fill: "var(--ink-3)" }, svg);
+  cap.textContent = "hourly $ burn, sorted high→low (top " + data.length + ")";
+}
+
+// ---------- weekday ridge + prompt economics + ticker ----------
+const dowOf = t => (new Date(t + tzOffMin() * 6e4).getUTCDay() + 6) % 7;   // 0=Mon .. 6=Sun, display tz
+
+// Catmull-Rom → cubic-bezier smoothing of a point list (returns "M..C.." path body)
+function smoothPath(pts) {
+  if (pts.length < 3) return pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  let d = "M" + pts[0][0].toFixed(1) + " " + pts[0][1].toFixed(1);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += " C" + c1x.toFixed(1) + " " + c1y.toFixed(1) + " " + c2x.toFixed(1) + " " + c2y.toFixed(1) + " " + p2[0].toFixed(1) + " " + p2[1].toFixed(1);
+  }
+  return d;
+}
+// 3D isometric ridge surface: avg $ per hour-of-day, one ridge per weekday, receding
+// up-and-right (from diagonally above). Depth fade (far = fainter) + per-ridge vertical
+// gradient (opaque crest → transparent base); bezier-smoothed outlines.
+function renderRidge() {
+  const mount = document.getElementById("ridge-chart"); mount.textContent = "";
+  const sum = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  const dates = Array.from({ length: 7 }, () => new Set());
+  for (const r of tfilt()) {
+    const d = dowOf(r.t);
+    sum[d][hourOf(r.t)] += rowCost(r);
+    dates[d].add(new Date(r.t + tzOffMin() * 6e4).toISOString().slice(0, 10));
+  }
+  const avg = sum.map((row, d) => { const n = Math.max(1, dates[d].size); return row.map(v => v / n); });
+  const maxV = Math.max(1e-9, ...avg.flat());
+  const W = 1000, H = 290, ML = 52, MR = 22, MB = 28;
+  const SKEWX = 24, SKEWY = 32, ridgeH = 56;
+  const iw = W - ML - MR - 6 * SKEWX, BASE = H - MB;
+  const oX = d => ML + d * SKEWX, oY = d => BASE - d * SKEWY;
+  const X = (h, d) => oX(d) + h / 23 * iw, Y = (h, d, v) => oY(d) - v / maxV * ridgeH;
+  const svg = el("svg", { viewBox: "0 0 " + W + " " + H }, mount);
+  const defs = el("defs", {}, svg);
+  const grad = el("linearGradient", { id: "ridgeFade", x1: "0", y1: "0", x2: "0", y2: "1" }, defs);
+  el("stop", { offset: "0", "stop-color": "var(--week-hi)", "stop-opacity": ".92" }, grad);
+  el("stop", { offset: ".5", "stop-color": "var(--week)", "stop-opacity": ".42" }, grad);
+  el("stop", { offset: "1", "stop-color": "var(--week-lo)", "stop-opacity": ".03" }, grad);
+  const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  el("line", { x1: oX(0), y1: oY(0), x2: oX(6), y2: oY(6), stroke: "var(--grid)", "stroke-width": 1, opacity: .4 }, svg);
+  el("line", { x1: X(23, 0), y1: oY(0), x2: X(23, 6), y2: oY(6), stroke: "var(--grid)", "stroke-width": 1, opacity: .4 }, svg);
+  for (let h = 0; h < 24; h += 3) { const lb = el("text", { x: X(h, 0), y: BASE + 15, "text-anchor": "middle" }, svg); lb.textContent = String(h).padStart(2, "0"); }
+  for (let d = 6; d >= 0; d--) {
+    const baseY = oY(d);
+    const top = []; for (let h = 0; h < 24; h++) top.push([X(h, d), Y(h, d, avg[d][h])]);
+    const path = "M" + X(0, d).toFixed(1) + " " + baseY.toFixed(1) +
+      smoothPath(top).replace(/^M/, " L") + " L" + X(23, d).toFixed(1) + " " + baseY.toFixed(1) + " Z";
+    const near = (6 - d) / 6;
+    el("path", { d: path, fill: "url(#ridgeFade)", opacity: (0.4 + near * 0.6).toFixed(2), stroke: "var(--week-hi)", "stroke-opacity": ".9", "stroke-width": (0.9 + near * 0.6).toFixed(2), "stroke-linejoin": "round" }, svg);
+    const lb = el("text", { x: oX(d) - 8, y: baseY - 2, "text-anchor": "end", "fill-opacity": (0.5 + near * 0.5).toFixed(2) }, svg); lb.textContent = DOW[d];
+  }
+  document.getElementById("ridge-cap").textContent = filtTag() + "Avg API-equiv $ per " + tzTag() + " hour, isometric: one ridge per weekday (front = Mon, back = Sun).";
+}
+
+// per-day human / AI-msgs / $ join (UTC days, matches days_*.csv)
+function labPerDay() {
+  const ai = new Map(), cost = new Map();
+  for (const r of tfilt()) { const d = new Date(r.t).toISOString().slice(0, 10); ai.set(d, (ai.get(d) || 0) + r.msgs); cost.set(d, (cost.get(d) || 0) + rowCost(r)); }
+  const hum = new Map();
+  for (const d of drows) { if (machFilter !== "all" && d.machine !== machFilter) continue; hum.set(d.day, (hum.get(d.day) || 0) + d.human); }
+  const days = [...new Set([...ai.keys(), ...hum.keys()])].sort();
+  return days.map(d => ({ t: Date.parse(d + "T12:00:00Z"), ai: ai.get(d) || 0, cost: cost.get(d) || 0, human: hum.get(d) || 0 }));
+}
+function miniY(svg, ML, MR, MT, MB, W, H, yMax, yfmt) {
+  const ih = H - MT - MB;
+  for (let i = 0; i <= 2; i++) { const y = MT + (1 - i / 2) * ih; el("line", { x1: ML, x2: W - MR, y1: y, y2: y, stroke: i === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg); const lb = el("text", { x: ML - 5, y: y + 3.5, "text-anchor": "end" }, svg); lb.textContent = yfmt(yMax * i / 2); }
+}
+function renderPromptEcon() {
+  const data = labPerDay().filter(d => d.human > 0 || d.ai > 0);
+  const W = 500, H = 200, ML = 44, MR = 10, MT = 12, MB = 22, iw = W - ML - MR, ih = H - MT - MB;
+  let m = document.getElementById("youai-chart"); m.textContent = "";
+  const pts = data.filter(d => d.human > 0).map(d => ({ t: d.t, v: d.ai / d.human }));
+  const t0 = data.length ? data[0].t : now, t1 = data.length ? data[data.length - 1].t : now;
+  const X = t => ML + (t1 > t0 ? (t - t0) / (t1 - t0) : 0) * iw;
+  const ymax = Math.max(5, ...pts.map(p => p.v));
+  let svg = el("svg", { viewBox: "0 0 " + W + " " + H }, m);
+  miniY(svg, ML, MR, MT, MB, W, H, ymax, v => "1:" + Math.round(v));
+  if (pts.length) {
+    let d = "M"; pts.forEach((p, i) => { d += (i ? "L" : "") + X(p.t).toFixed(1) + " " + (MT + (1 - p.v / ymax) * ih).toFixed(1) + " "; });
+    el("path", { d, fill: "none", stroke: gfill("var(--week)"), "stroke-width": 2 }, svg);
+    pts.forEach(p => el("circle", { cx: X(p.t), cy: MT + (1 - p.v / ymax) * ih, r: 2.5, fill: "var(--week)" }, svg));
+  }
+  el("text", { x: ML, y: H - 6, "text-anchor": "start", fill: "var(--ink-3)" }, svg).textContent = "AI msgs per human prompt, by day";
+  m = document.getElementById("scatter-chart"); m.textContent = "";
+  svg = el("svg", { viewBox: "0 0 " + W + " " + H }, m);
+  const xmax = Math.max(1, ...data.map(d => d.human)), ymax2 = Math.max(1, ...data.map(d => d.cost));
+  const SX = v => ML + v / xmax * iw, SY = v => MT + (1 - v / ymax2) * ih;
+  miniY(svg, ML, MR, MT, MB, W, H, ymax2, fmtUSD);
+  for (let i = 0; i <= 3; i++) { const x = ML + i / 3 * iw; el("text", { x, y: H - 6, "text-anchor": "middle", fill: "var(--ink-3)" }, svg).textContent = Math.round(xmax * i / 3) + (i === 3 ? " prompts" : ""); }
+  const n = data.length;
+  if (n > 1) { let sx = 0, sy = 0, sxx = 0, sxy = 0; for (const d of data) { sx += d.human; sy += d.cost; sxx += d.human * d.human; sxy += d.human * d.cost; } const dd = n * sxx - sx * sx; if (dd) { const a = (n * sxy - sx * sy) / dd, b = (sy - a * sx) / n; el("line", { x1: SX(0), y1: SY(Math.max(0, b)), x2: SX(xmax), y2: SY(a * xmax + b), stroke: "var(--ink-3)", "stroke-width": 1.2, "stroke-dasharray": "4 4" }, svg); } }
+  data.forEach(d => el("circle", { cx: SX(d.human), cy: SY(d.cost), r: 3.2, fill: gfill("var(--scoped)"), "fill-opacity": .8 }, svg));
+}
+
+// Bloomberg-style ticker strip
+function renderTicker() {
+  const t = document.getElementById("ticker"); if (!t) return;
+  const cut = now - 7 * 864e5; let cr = 0, cc = 0, inp = 0, saved = 0, ai = 0;
+  for (const r of tfilt()) { if (r.t < cut) continue; cr += r.cr; cc += r.cc; inp += r.inp; ai += r.msgs; saved += r.cr * price(r.model).inp * 0.9 / 1e6; }
+  let hum = 0; for (const d of drows) { if (d.t < cut) continue; if (machFilter !== "all" && d.machine !== machFilter) continue; hum += d.human; }
+  const hit = (cr + cc + inp) ? Math.round(cr / (cr + cc + inp) * 100) : 0;
+  const cost30 = tfilt().filter(r => r.t >= now - 30 * 864e5).reduce((s, r) => s + rowCost(r), 0);
+  const roi = PLAN_PRICE ? cost30 / PLAN_PRICE : null;
+  const items = [];
+  if (HAS_PROBE) {
+    items.push(["WEEK", last.week + "%"]);
+    if (HAS_SCOPED) items.push([SCOPED_LABEL.toUpperCase(), last.scoped + "%"]);
+    items.push(["SESS", last.sess + "%"], ["BURN", pw.perDay.toFixed(1) + "%/d"]);
+  }
+  items.push(["CACHE", hit + "%"], ["SAVED", fmtUSD(saved)], ["YOU:AI", hum ? ratioStr(hum, ai) : "-"], ["LEV", (roi != null && isFinite(roi)) ? roi.toFixed(1) + "×" : "n/a"]);
+  t.innerHTML = items.map(p => '<span class="tk"><b>' + p[0] + '</b> ' + p[1] + '</span>').join('<span class="tksep">·</span>');
+}
+
+let range = "week";
+function render() {
+  let t0, t1;
+  const anchorT = (weekResetT || last.t), tokOrigin = trows.length ? trows[0].t : now - 7 * 864e5;
+  const weekT0 = weekResetT ? weekResetT - 7 * 864e5 : (HAS_PROBE ? curWin[0].t : tokOrigin),
+        allT0 = HAS_PROBE ? Math.min(rows[0].t, tokOrigin) : tokOrigin;
+  if (range === "week") { t0 = weekT0 - 36e5; t1 = anchorT + 3 * 36e5; }
+  else if (range === "48h") { t0 = last.t - 48 * 36e5; t1 = last.t + 12 * 36e5; }
+  else if (range === "30d") { t0 = now - 30 * 864e5; t1 = anchorT + 3 * 36e5; }
+  else { t0 = allT0 - 36e5; t1 = anchorT + 3 * 36e5; }
+  for (const p of [HAS_PROBE && pw.out && pw.runout, HAS_PROBE && HAS_SCOPED && ps.out && ps.runout])
+    if (p && p > t1 - 2 * 36e5 && p < t1 + 7 * 864e5) t1 = p + 3 * 36e5;
+
+  if (HAS_PROBE) {
+    const wp = projPts("week", pw, weekResetT);
+    const mainSeries = [
+      { name: "Week", color: "var(--week)", pts: rows.map(r => ({ t: r.t, v: r.week })),
+        proj: wp.proj, projOut: wp.out, trend: trendPts("week") },
+    ];
+    if (HAS_SCOPED) {
+      const sp = projPts("scoped", ps, scopedResetT);
+      mainSeries.push({ name: SCOPED_LABEL, color: "var(--scoped)", pts: rows.map(r => ({ t: r.t, v: r.scoped })),
+        proj: sp.proj, projOut: sp.out, trend: trendPts("scoped") });
+    }
+    drawChart(document.getElementById("main-chart"), document.getElementById("main-tip"), mainSeries,
+      { domain: [t0, t1], resetT: weekResetT, showNow: true, h: 340 });
+    drawChart(document.getElementById("sess-chart"), document.getElementById("sess-tip"), [
+      { name: "Session", color: "var(--session)", pts: rows.map(r => ({ t: r.t, v: r.sess })) },
+    ], { domain: [t0, last.t + 36e5], h: 150 });
+  } else {
+    document.getElementById("main-chart").innerHTML =
+      '<div class="cap" style="padding:24px 0">No probe samples yet: the weekly pool burn and projection appear once the usage probe has data. Token burn is charted below.</div>';
+    document.getElementById("sess-chart").textContent = "";
+  }
+
+  const tokT1 = now + 30 * 6e4;
+  drawTokChart(t0, tokT1);
+  renderWoW();
+  renderBreakdown(tfilt().filter(r => r.t >= t0 && r.t <= tokT1));
+  renderEfficiency(t0, tokT1);
+  renderRhythm(t0, tokT1);
+  renderHeatmap();
+  renderRidge();
+  renderPromptEcon();
+  renderTicker();
+
+  const tbl = document.getElementById("dtable");
+  tbl.textContent = "";
+  const hr = document.createElement("tr");
+  const dcols = ["Time (" + tzTag() + ")", "Session %", "Week %"];
+  if (HAS_SCOPED) dcols.push(SCOPED_LABEL + " %");
+  for (const h of dcols) {
+    const th = document.createElement("th"); th.textContent = h; hr.appendChild(th);
+  }
+  tbl.appendChild(hr);
+  for (const r of rows.filter(r => r.t >= t0 && r.t <= t1).reverse()) {
+    const tr = document.createElement("tr");
+    const dvals = [fmtDT(r.t), r.sess, r.week];
+    if (HAS_SCOPED) dvals.push(r.scoped);
+    for (const v of dvals) {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    }
+    tbl.appendChild(tr);
+  }
+}
+document.getElementById("ranges").addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  range = b.dataset.r;
+  for (const x of document.querySelectorAll("#ranges button")) x.classList.toggle("on", x === b);
+  render();
+});
+document.getElementById("tok-mode").addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  tokMode = b.dataset.m;
+  for (const x of document.querySelectorAll("#tok-mode button")) x.classList.toggle("on", x === b);
+  render();
+});
+// machine filter buttons are generated from the injected machine list; a single machine
+// needs no filter, so the whole row is hidden in that case.
+(function initMachFilter() {
+  const box = document.getElementById("mach-filter");
+  if (MACHINES.length <= 1) { box.style.display = "none"; return; }
+  const mk = (f, label, on) => {
+    const b = document.createElement("button");
+    b.className = "mini" + (on ? " on" : ""); b.dataset.f = f; b.textContent = label;
+    box.appendChild(b);
+  };
+  mk("all", "All machines", true);
+  for (const m of MACHINES) mk(m, m, false);
+})();
+document.getElementById("mach-filter").addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  machFilter = b.dataset.f;
+  for (const x of document.querySelectorAll("#mach-filter button")) x.classList.toggle("on", x === b);
+  render();
+});
+
+// force-fetch: GET /refresh triggers a synchronous rebuild, then reloads the page. This
+// endpoint only exists when the dashboard is served via `claude-burndown serve`; opened
+// as a local file it is absent, so the button degrades to "unavailable".
+document.getElementById("force-fetch").addEventListener("click", async ev => {
+  const b = ev.currentTarget;
+  if (b.disabled) return;
+  b.disabled = true; b.textContent = "fetching…";
+  try {
+    const r = await fetch("/refresh", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    b.textContent = "reloading…"; location.reload();
+  } catch (e) {
+    b.textContent = "unavailable";
+    setTimeout(() => { b.textContent = "↻ fetch"; b.disabled = false; }, 4000);
+  }
+});
+document.getElementById("tz-toggle").addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  dispTZ = b.dataset.z;
+  localStorage.setItem("uv_tz", dispTZ);
+  for (const x of document.querySelectorAll("#tz-toggle button")) x.classList.toggle("on", x === b);
+  renderTop(); render();
+});
+for (const x of document.querySelectorAll("#tz-toggle button")) x.classList.toggle("on", x.dataset.z === dispTZ);
+renderTop();
+render();
+</script>
+</body>
+</html>

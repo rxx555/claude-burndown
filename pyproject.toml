@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "claude-burndown"
+dynamic = ["version"]
+description = "Local Claude Code usage dashboard: token burn, pool-dollar calibration, and diel burn-to-reset projection, built from your own transcripts. Stdlib only."
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "rxx555"}]
+keywords = ["claude", "claude-code", "usage", "tokens", "dashboard", "cost"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+claude-burndown = "claude_burndown.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/rxx555/claude-burndown"
+Issues = "https://github.com/rxx555/claude-burndown/issues"
+
+[tool.hatch.version]
+path = "src/claude_burndown/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/claude_burndown"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/claude_burndown", "tests", "README.md", "LICENSE"]
