@@ -1,7 +1,7 @@
 import datetime
 import json
 
-from claude_burndown import calibrate
+from claude_runway import calibrate
 
 
 def _seed(data_dir, pool=1600.0, hours=45):
@@ -79,6 +79,34 @@ def test_prices_invalid_override_ignored(data_dir, capsys):
     merged = calibrate.load_prices(data_dir)
     assert merged[0] == ["fable|mythos", 10, 50]  # fell back to built-in table
     assert "invalid" in capsys.readouterr().err
+
+
+def test_classify_plan_table():
+    assert calibrate.classify_plan("default_claude_max_20x") == ("Max 20x", 200)
+    assert calibrate.classify_plan("something_max_5x") == ("Max 5x", 100)
+    assert calibrate.classify_plan("claude_pro") == ("Pro", 20)
+    assert calibrate.classify_plan("team_seat") == ("Team", None)
+    assert calibrate.classify_plan("enterprise_x") == ("Enterprise", None)
+    assert calibrate.classify_plan("free") == ("Free", None)
+
+
+def test_classify_plan_unknown_prettified():
+    label, monthly = calibrate.classify_plan("weird_custom_tier")
+    assert monthly is None
+    assert label == "Weird custom tier"  # underscores to spaces, not shouted
+
+
+def test_classify_plan_config_override(data_dir):
+    (data_dir / "config.json").write_text('{"plan_monthly_usd": 350}')
+    # override supplies a price for a normally-unknown tier
+    assert calibrate.classify_plan("team_seat", data_dir) == ("Team", 350)
+    # and wins even over a known list price
+    assert calibrate.classify_plan("default_claude_max_20x", data_dir) == ("Max 20x", 350)
+
+
+def test_classify_plan_bad_override_ignored(data_dir):
+    (data_dir / "config.json").write_text('{"plan_monthly_usd": "not a number"}')
+    assert calibrate.classify_plan("default_claude_max_20x", data_dir) == ("Max 20x", 200)
 
 
 def test_unmatched_models(data_dir):

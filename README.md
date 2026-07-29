@@ -1,4 +1,4 @@
-# claude-burndown
+# claude-runway
 
 A local dashboard for Claude Code subscription usage. It reads the transcripts
 Claude Code already keeps on your machine, samples the official usage limits, and
@@ -14,7 +14,7 @@ spent, but not what the pool holds. This tool closes that loop:
 
 - **Pool calibration.** Anthropic reports percentages, never pool sizes. But if
   you know you burned $412 of API-equivalent tokens while the meter moved 26%,
-  the pool's dollar value falls out of a regression. claude-burndown fits that
+  the pool's dollar value falls out of a regression. claude-runway fits that
   from your own history, with a confidence interval, and refuses to print dollar
   figures until the fit is real.
 - **Projection to reset.** Burn isn't linear, you sleep. The forecast weights
@@ -41,25 +41,25 @@ limits Claude Code itself reports.
 Two commands (Python 3.9+, no dependencies):
 
 ```
-pipx install git+https://github.com/rxx555/claude-burndown
-claude-burndown setup
+pipx install git+https://github.com/rxx555/claude-runway
+claude-runway setup
 ```
 
-`uv tool install git+https://github.com/rxx555/claude-burndown` and plain pip
+`uv tool install git+https://github.com/rxx555/claude-runway` and plain pip
 work too (not on PyPI yet, hence the git URL). If you don't have pipx:
 `brew install pipx` on macOS, `python3 -m pip install --user pipx` elsewhere.
 
 Answering Enter to every setup question gives you a sensible default install;
 everything it changes is backed up and reversible with
-`claude-burndown setup --uninstall`.
+`claude-runway setup --uninstall`.
 
 Prefer not to touch a terminal beyond Claude Code? Paste this into Claude Code
 and let it do the whole thing:
 
 ```
-Install the claude-burndown CLI from https://github.com/rxx555/claude-burndown
+Install the claude-runway CLI from https://github.com/rxx555/claude-runway
 (pipx or uv tool install, whatever this machine has), then run
-"claude-burndown setup" and walk me through its questions.
+"claude-runway setup" and walk me through its questions.
 ```
 
 `setup` runs the first scan, builds the dashboard, and offers three optional
@@ -74,29 +74,29 @@ integrations, each reversible with `setup --uninstall`:
    accrues while you're working, and the hook and statusline cover that. Timers
    catch up after sleep rather than skipping, so laptops are fine.
 
-After that, `claude-burndown` opens the current dashboard any time. It settles
+After that, `claude-runway` opens the current dashboard any time. It settles
 into shape over the first days as limit samples accumulate; the pool fit
 typically needs a week or two of normal use before it converges.
 
 ## Commands
 
 ```
-claude-burndown            refresh and open (first ever run: walks you through setup)
-claude-burndown update     refresh only (--no-probe, --full, --quiet)
-claude-burndown probe      one limit sample, printed
-claude-burndown serve      serve on localhost with a working refresh button
-claude-burndown timer      install / remove / status
-claude-burndown path       print the data directory
+claude-runway            refresh and open (first ever run: walks you through setup)
+claude-runway update     refresh only (--no-probe, --full, --quiet)
+claude-runway probe      one limit sample, printed
+claude-runway serve      serve on localhost with a working refresh button
+claude-runway timer      install / remove / status
+claude-runway path       print the data directory
 ```
 
-Data lives in `~/.claude-burndown/` as plain CSVs. Point `--data-dir` (or
-`CLAUDE_BURNDOWN_DIR`) at a synced folder and several machines merge into one
+Data lives in `~/.claude-runway/` as plain CSVs. Point `--data-dir` (or
+`CLAUDE_RUNWAY_DIR`) at a synced folder and several machines merge into one
 dashboard; each machine scans itself, the files don't collide.
 
 ## Notes and limitations
 
 - Claude Code deletes transcripts after 30 days by default (`cleanupPeriodDays`
-  in settings.json). claude-burndown keeps its own rolling history (90 days) so
+  in settings.json). claude-runway keeps its own rolling history (90 days) so
   it survives that, but only for periods where it ran at least once. Run `setup`
   early; history before your first scan of an expired transcript is gone.
 - Pool dollar values are mix-dependent: the meter charges different models at
@@ -118,7 +118,7 @@ If you want raw token reports in the terminal, use
 [ccusage](https://github.com/ryoppippi/ccusage); it's excellent and this tool
 deliberately doesn't compete with it. Live terminal monitoring is
 [Claude-Code-Usage-Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor)'s
-lane. claude-burndown exists for the questions neither answers: what the pool is
+lane. claude-runway exists for the questions neither answers: what the pool is
 worth, and when it runs out.
 
 MIT license.

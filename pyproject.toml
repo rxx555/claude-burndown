@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "claude-burndown"
+name = "claude-runway"
 dynamic = ["version"]
 description = "Local Claude Code usage dashboard: token burn, pool-dollar calibration, and diel burn-to-reset projection, built from your own transcripts. Stdlib only."
 readme = "README.md"
@@ -30,17 +30,17 @@ dependencies = []
 dev = ["pytest"]
 
 [project.scripts]
-claude-burndown = "claude_burndown.cli:main"
+claude-runway = "claude_runway.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/rxx555/claude-burndown"
-Issues = "https://github.com/rxx555/claude-burndown/issues"
+Homepage = "https://github.com/rxx555/claude-runway"
+Issues = "https://github.com/rxx555/claude-runway/issues"
 
 [tool.hatch.version]
-path = "src/claude_burndown/__init__.py"
+path = "src/claude_runway/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/claude_burndown"]
+packages = ["src/claude_runway"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/claude_burndown", "tests", "README.md", "LICENSE"]
+include = ["src/claude_runway", "tests", "README.md", "LICENSE"]

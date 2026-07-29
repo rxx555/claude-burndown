@@ -3,7 +3,7 @@ import datetime
 import json
 from pathlib import Path
 
-from claude_burndown import scan
+from claude_runway import scan
 from conftest import (UTC, human_rec, iso, now, tool_result_rec, usage_rec,
                       write_jsonl)
 

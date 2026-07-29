@@ -27,10 +27,10 @@ def _tilde(path):
 def data_dir_from(value):
     if value:
         return Path(value).expanduser()
-    env = os.environ.get("CLAUDE_BURNDOWN_DIR")
+    env = os.environ.get("CLAUDE_RUNWAY_DIR")
     if env:
         return Path(env).expanduser()
-    return Path.home() / ".claude-burndown"
+    return Path.home() / ".claude-runway"
 
 
 def machine_from(value):
@@ -40,16 +40,16 @@ def machine_from(value):
 
 
 def _common(sub):
-    sub.add_argument("--data-dir", help="state directory (env CLAUDE_BURNDOWN_DIR)")
+    sub.add_argument("--data-dir", help="state directory (env CLAUDE_RUNWAY_DIR)")
     sub.add_argument("--machine", help="machine label for this host's CSVs")
 
 
 def build_parser():
     p = argparse.ArgumentParser(
-        prog="claude-burndown",
+        prog="claude-runway",
         description="Local Claude Code usage dashboard built from your transcripts.")
     p.add_argument("--version", action="version",
-                   version=f"claude-burndown {__version__}")
+                   version=f"claude-runway {__version__}")
     sp = p.add_subparsers(dest="cmd")
 
     up = sp.add_parser("update", help="scan, probe, refit, rebuild the dashboard")
@@ -100,7 +100,7 @@ def run_update(a, open_after=False):
     if not has_transcripts and not have_csv:
         print(f"No Claude Code transcripts found at {_tilde(projects)}. Is Claude "
               "Code installed and used on this machine? If your transcripts live "
-              "elsewhere, run: claude-burndown update --projects-dir <path>",
+              "elsewhere, run: claude-runway update --projects-dir <path>",
               file=sys.stderr)
         return 1
 
@@ -140,11 +140,11 @@ def run_update(a, open_after=False):
 
 def main(argv=None):
     if sys.version_info < (3, 9):
-        sys.stderr.write("claude-burndown needs Python 3.9 or newer; this is "
+        sys.stderr.write("claude-runway needs Python 3.9 or newer; this is "
                          f"Python {sys.version.split()[0]}. Please upgrade.\n")
         return 1
     raw = sys.argv[1:] if argv is None else list(argv)
-    bare = not raw  # invoked as `claude-burndown` with no arguments
+    bare = not raw  # invoked as `claude-runway` with no arguments
     parser = build_parser()
     a = parser.parse_args(raw or ["update"])
     try:
@@ -155,8 +155,8 @@ def main(argv=None):
         raise
     except Exception as e:
         sys.stderr.write(
-            f"claude-burndown hit an unexpected error: {type(e).__name__}: {e}. "
-            "Please report it at https://github.com/rxx555/claude-burndown/issues\n")
+            f"claude-runway hit an unexpected error: {type(e).__name__}: {e}. "
+            "Please report it at https://github.com/rxx555/claude-runway/issues\n")
         traceback.print_exc()
         return 1
 
@@ -170,7 +170,7 @@ def _dispatch(a, bare):
         dd = data_dir_from(a.data_dir)
         if bare and _first_run(dd):
             dd.mkdir(parents=True, exist_ok=True)
-            print("Welcome to claude-burndown. Setting things up for the first "
+            print("Welcome to claude-runway. Setting things up for the first "
                   "time.\n")
             return onboard.run_setup(dd, _refresh_closure(dd, a.machine))
         return run_update(a, open_after=not a.no_open)

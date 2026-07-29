@@ -4,7 +4,7 @@ import json
 import types
 import urllib.error
 
-from claude_burndown import probe
+from claude_runway import probe
 
 
 LIMITS_RESPONSE = {
@@ -171,7 +171,7 @@ def test_statusline_survives_garbage(data_dir, monkeypatch, capsys):
 def test_consent_absent_non_tty_skips(data_dir, monkeypatch):
     monkeypatch.setattr(probe.sys, "stdin", io.StringIO(""))  # isatty() -> False
     proceed, note = probe.ensure_consent(data_dir)
-    assert proceed is False and "claude-burndown probe" in note
+    assert proceed is False and "claude-runway probe" in note
     assert probe.read_consent(data_dir) is None  # not persisted, will re-ask later
 
 

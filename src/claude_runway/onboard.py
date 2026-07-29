@@ -14,8 +14,8 @@ from pathlib import Path
 
 from . import probe, timer
 
-STATUSLINE_CMD = "claude-burndown statusline"
-HOOK_CMD = "claude-burndown update --no-open --quiet"
+STATUSLINE_CMD = "claude-runway statusline"
+HOOK_CMD = "claude-runway update --no-open --quiet"
 
 
 def settings_path():
@@ -29,7 +29,7 @@ def apply_statusline(settings):
         return settings, False, _MANUAL_WRAP
     s = dict(settings)
     s["statusLine"] = {"type": "command", "command": STATUSLINE_CMD}
-    return s, True, "statusLine set to claude-burndown"
+    return s, True, "statusLine set to claude-runway"
 
 
 def remove_statusline(settings):
@@ -112,7 +112,7 @@ def run_setup(data_dir, run_update, assume_yes=False, uninstall=False):
 
     done = []
     # Probe consent first, so the very first update can fetch official limits.
-    print("claude-burndown can show your official usage limits.")
+    print("claude-runway can show your official usage limits.")
     print("  " + probe.CONSENT_PROMPT.strip().removesuffix("[y/N]").rstrip())
     if _ask("Allow that?", assume_yes, default=True):
         probe.write_consent(data_dir, True)
@@ -154,13 +154,13 @@ def run_setup(data_dir, run_update, assume_yes=False, uninstall=False):
     print("\nAll set:")
     for item in done:
         print("  - " + item)
-    print("\nDone. Type claude-burndown any time to see your dashboard.")
-    print("(To undo: claude-burndown setup --uninstall)")
+    print("\nDone. Type claude-runway any time to see your dashboard.")
+    print("(To undo: claude-runway setup --uninstall)")
     return 0
 
 
 def _uninstall(data_dir, sp, assume_yes):
-    print("Reversing claude-burndown onboarding ...")
+    print("Reversing claude-runway onboarding ...")
     settings = read_settings(sp)
     changed_any = False
     for fn in (remove_statusline, remove_session_end_hook):
@@ -195,5 +195,5 @@ def _ask(question, assume_yes, default=False):
 
 _MANUAL_WRAP = (
     "  In a small wrapper script, run your current statusLine command, then run\n"
-    "  `claude-burndown statusline` and print both lines. Point settings.json\n"
+    "  `claude-runway statusline` and print both lines. Point settings.json\n"
     "  statusLine.command at that wrapper.")

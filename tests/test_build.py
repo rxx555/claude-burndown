@@ -1,6 +1,6 @@
 import json
 
-from claude_burndown import build
+from claude_runway import build
 
 
 def _seed(data_dir):
@@ -24,8 +24,8 @@ def test_all_markers_injected(data_dir, stub_template):
 
     for marker in ('"__CSV_JSON__"', '"__TOKENS_JSON__"', '"__DAYS_JSON__"',
                    '"__CALIB_JSON__"', '"__MACHINES_JSON__"', '"__PRICES_JSON__"',
-                   '"__SCOPED_LABEL_JSON__"', "__PLAN_TIER__", "__GENERATED_UTC__",
-                   "__SYNC_NOTE__"):
+                   '"__SCOPED_LABEL_JSON__"', '"__PLAN_JSON__"', "__PLAN_TIER__",
+                   "__GENERATED_UTC__", "__SYNC_NOTE__"):
         assert marker not in html, f"{marker} left unreplaced"
 
     assert '["m1"]' in html                      # machines array
@@ -50,6 +50,27 @@ def test_missing_marker_warns_but_continues(data_dir, tmp_path, capsys):
     assert "__MACHINES_JSON__" in err  # a missing marker was reported
     html = (data_dir / "dashboard.html").read_text()
     assert "__PLAN_TIER__" not in html  # the present markers were still filled
+
+
+def test_plan_json_injected(data_dir, stub_template):
+    _seed(data_dir)  # probe log carries plan max_20x
+    build.build(data_dir, template_path=stub_template, quiet=True)
+    html = (data_dir / "dashboard.html").read_text()
+    assert '"tier": "max_20x"' in html
+    assert '"label": "Max 20x"' in html
+    assert '"monthly_usd": 200' in html
+
+
+def test_plan_json_null_price_hides_price(data_dir, stub_template):
+    _seed(data_dir)
+    (data_dir / "usage_pct_log.csv").write_text(
+        "utc,session_pct,session_reset,week_pct,week_reset,"
+        "scoped_pct,scoped_reset,scoped_label,plan\n"
+        "2026-07-20T10:00:00Z,12,,43,,,,,team_seat\n")
+    build.build(data_dir, template_path=stub_template, quiet=True)
+    html = (data_dir / "dashboard.html").read_text()
+    assert '"label": "Team"' in html
+    assert '"monthly_usd": null' in html  # no fabricated dollar figure
 
 
 def test_unknown_model_note_in_html(data_dir, stub_template):

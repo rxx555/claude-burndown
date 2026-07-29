@@ -2,7 +2,7 @@ import datetime
 import io
 from pathlib import Path
 
-from claude_burndown import cli
+from claude_runway import cli
 from conftest import iso, now, usage_rec, write_jsonl
 
 
@@ -79,7 +79,7 @@ def test_top_level_exception_is_friendly(monkeypatch, capsys):
     assert rc == 1
     err = capsys.readouterr().err
     assert "unexpected error" in err and "kaboom" in err
-    assert "github.com/rxx555/claude-burndown/issues" in err
+    assert "github.com/rxx555/claude-runway/issues" in err
 
 
 def test_statusline_fresh_install_single_line(tmp_path, monkeypatch, capsys):

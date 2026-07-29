@@ -89,6 +89,54 @@ def unmatched_models(compiled, models):
                    if not any(rx.search(m) for rx, _, _ in compiled)})
 
 
+# Rate-limit tier -> (display label, list-price $/month). None price means the
+# monthly value is unknown or custom, so no dollar leverage should be shown.
+_PLAN_TABLE = [
+    ("max_20x", "Max 20x", 200),
+    ("max_5x", "Max 5x", 100),
+    ("pro", "Pro", 20),
+    ("team", "Team", None),
+    ("enterprise", "Enterprise", None),
+    ("free", "Free", None),
+]
+
+
+def classify_plan(tier, data_dir=None):
+    """(label, monthly_usd) for a rate-limit tier string. monthly_usd is None when
+    the price is unknown or custom. A {"plan_monthly_usd": n} in config.json wins
+    over the table (covers Team seats, price changes, currency conversions)."""
+    t = (tier or "").lower()
+    label, monthly = None, None
+    for key, disp, price in _PLAN_TABLE:
+        if key in t:
+            label, monthly = disp, price
+            break
+    if label is None:
+        label = _prettify_tier(tier)
+    override = _plan_override(data_dir)
+    if override is not None:
+        monthly = override
+    return label, monthly
+
+
+def _prettify_tier(tier):
+    if not tier or tier.lower() == "unknown":
+        return "Unknown"
+    s = re.sub(r"^(default_)?(claude_)?", "", tier).replace("_", " ").strip()
+    return (s[:1].upper() + s[1:]) if s else "Unknown"
+
+
+def _plan_override(data_dir):
+    if data_dir is None:
+        return None
+    try:
+        v = json.loads(open(os.path.join(str(data_dir), "config.json"),
+                            encoding="utf-8").read()).get("plan_monthly_usd")
+    except (OSError, ValueError):
+        return None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
 def _scoped_matcher(compiled, label):
     """Compiled matcher for the token family the scoped pool tracks, from the
     probe's scoped_label (e.g. 'Opus' -> /opus/). None if it maps to no family."""
@@ -122,6 +170,7 @@ def calibrate(data_dir):
 
     obs = []
     scoped_label = ""
+    plan_seen = ""
     probe_path = os.path.join(data_dir, "usage_pct_log.csv")
     try:
         with open(probe_path, encoding="utf-8") as f:
@@ -131,6 +180,8 @@ def calibrate(data_dir):
                     continue
                 if r.get("scoped_label", "").strip():
                     scoped_label = r["scoped_label"].strip()
+                if r.get("plan", "").strip():
+                    plan_seen = r["plan"].strip()
                 try:
                     t = datetime.datetime.strptime(r["utc"], "%Y-%m-%dT%H:%M:%SZ")
                     sc = int(r["scoped_pct"]) if r.get("scoped_pct") else None
@@ -261,9 +312,11 @@ def calibrate(data_dir):
             f"n={week_fit['n_points']}, windows={week_fit['n_windows']})")
     if scoped_fit:
         note += f" | scoped pool ${scoped_fit['pool_usd']:,.0f}"
-        # Soft sanity band: a scoped sub-pool is documented as about half the
-        # weekly pool on the higher plans. Warn, do not fail.
-        if ratio is not None and not (0.42 <= ratio <= 0.58):
+        # Soft sanity band: the scoped sub-pool is documented as about half the
+        # weekly pool on Max only, so only check there. Warn, do not fail.
+        plan_label, _ = classify_plan(plan_seen, data_dir)
+        if ("max" in plan_label.lower() and ratio is not None
+                and not (0.42 <= ratio <= 0.58)):
             note += (f" | note: scoped/week = {ratio:.2f}, outside the ~0.50 band "
                      "(mix-dependent, treat pools as approximate)")
     return note

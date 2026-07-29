@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="600">
-<title>claude-burndown</title>
+<title>claude-runway</title>
 <style>
   :root {
     --surface-1: #fcfcfb; --page: #f9f9f7;
@@ -165,13 +165,13 @@
   <linearGradient id="g-other" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--other-hi)"/><stop offset="1" stop-color="var(--other-lo)"/></linearGradient>
 </defs></svg>
 <header>
-  <h1>claude-burndown</h1>
+  <h1>claude-runway</h1>
   <span class="chip" id="plan-chip"></span>
   <div class="controls" id="tz-toggle">
     <button data-z="auto" class="mini">Local</button>
     <button data-z="UTC" class="mini">UTC</button>
   </div>
-  <div class="controls"><button class="mini" id="force-fetch" title="Rebuild now (available when served via claude-burndown serve)">&#8635; fetch</button></div>
+  <div class="controls"><button class="mini" id="force-fetch" title="Rebuild now (available when served via claude-runway serve)">&#8635; fetch</button></div>
   <span class="probe-meta" id="probe-meta"></span>
 </header>
 <div class="banner" id="banner"></div>
@@ -291,7 +291,8 @@ const DAYS = "__DAYS_JSON__";        // machine,day_utc,sessions,agents,human
 const MACHINES = "__MACHINES_JSON__";  // machine names, merge order
 const PRICES_RAW = "__PRICES_JSON__";  // [[regex, $/Mtok in, $/Mtok out], ...]
 const SCOPED_LABEL = "__SCOPED_LABEL_JSON__";  // model-scoped pool label, or null if never seen
-const PLAN_TIER = "__PLAN_TIER__";   // organizationRateLimitTier
+const PLAN_TIER = "__PLAN_TIER__";   // organizationRateLimitTier (raw)
+const PLAN = "__PLAN_JSON__";        // { tier, label, monthly_usd }; monthly_usd null when unknown/custom
 const CALIB = "__CALIB_JSON__";      // fitted pool size + CI; {ok:false} if unfitted
 const GENERATED_UTC = "__GENERATED_UTC__";
 const SYNC_NOTE = "__SYNC_NOTE__";
@@ -301,10 +302,6 @@ const SYNC_NOTE = "__SYNC_NOTE__";
 // SCOPED_LABEL is that model's display name, or null if this account has never reported
 // one, in which case every scoped view below hides itself rather than showing zeros.
 const HAS_SCOPED = SCOPED_LABEL != null;
-const PLAN_LABELS = { default_claude_max_20x: "Max 20x", default_claude_max_5x: "Max 5x",
-                      default_claude_pro: "Pro", default_claude_free: "Free" };
-const PLAN_LABEL = PLAN_LABELS[PLAN_TIER] ||
-                   (PLAN_TIER !== "unknown" ? PLAN_TIER.replace(/^default_claude_/, "") : "plan unknown");
 // Pool size is FITTED from this account's own measured history (calibrate step), refit on
 // every build. The dollars are MIX-DEPENDENT and that is not a footnote: the meter charges
 // per token by model, so "the pool is worth $X" holds only for the model mix that produced
@@ -356,9 +353,8 @@ const scopedRe = scopedFam ? scopedFam.re : null;
 const MACH_PALETTE = ["var(--week)", "var(--scoped)", "var(--hk)", "var(--session)", "var(--other)"];
 const MACH_META = {};
 MACHINES.forEach((m, i) => { MACH_META[m] = { color: MACH_PALETTE[i % MACH_PALETTE.length] }; });
-// monthly subscription list price per rate-limit tier, for the ROI factor
-const PLAN_PRICE = { default_claude_max_20x: 200, default_claude_max_5x: 100,
-                     default_claude_pro: 20, default_claude_free: 0 }[PLAN_TIER];
+// monthly subscription list price, for the ROI factor; null when unknown or custom
+const PLAN_PRICE = PLAN.monthly_usd;
 const fmtUSD = v => v >= 100 ? "$" + Math.round(v) : v >= 1 ? "$" + v.toFixed(1) : "$" + v.toFixed(2);
 const fmtTok = v => v >= 1e9 ? (v / 1e9).toFixed(1) + "B" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M"
                  : v >= 1e3 ? (v / 1e3).toFixed(0) + "k" : String(v);
@@ -528,19 +524,21 @@ const ps = (HAS_PROBE && HAS_SCOPED) ? project("scoped", scopedResetT) : null;
 
 // ---------- header / banner / tiles (re-run on timezone switch) ----------
 function renderTop() {
-document.getElementById("plan-chip").textContent = "Claude " + PLAN_LABEL;
+const planChip = document.getElementById("plan-chip");
+planChip.textContent = /^claude\b/i.test(PLAN.label) ? PLAN.label : "Claude " + PLAN.label;
+planChip.title = PLAN_TIER;
 document.getElementById("probe-meta").textContent = HAS_PROBE
   ? "last probe " + fmtDT(last.t) + " " + tzTag() + " · " + ago(now - last.t) + " ago"
   : "no probe samples yet";
 const banner = document.getElementById("banner");
 const notes = [];
 if (SYNC_NOTE) notes.push(SYNC_NOTE);
-if (!HAS_PROBE) notes.push("No probe samples: pool percentages, session and projection are hidden until the usage probe has data (add Claude Code credentials, or run claude-burndown update). Token burn below is unaffected.");
-if (HAS_PROBE && now - last.t > 45 * 6e4) notes.push("Probe data is stale: last sample " + ago(now - last.t) + " ago. Run claude-burndown update.");
+if (!HAS_PROBE) notes.push("No probe samples: pool percentages, session and projection are hidden until the usage probe has data (add Claude Code credentials, or run claude-runway update). Token burn below is unaffected.");
+if (HAS_PROBE && now - last.t > 45 * 6e4) notes.push("Probe data is stale: last sample " + ago(now - last.t) + " ago. Run claude-runway update.");
 if (!CAPS_CALIBRATED)
   notes.push("Pool size not fitted yet (" + (CALIB.reason || "no calibration") +
              "): showing percentages only, no $ figures.");
-else if (HAS_SCOPED && CALIB.scoped_over_week != null &&
+else if (HAS_SCOPED && PLAN.label.indexOf("Max") >= 0 && CALIB.scoped_over_week != null &&
          (CALIB.scoped_over_week < 0.42 || CALIB.scoped_over_week > 0.58))
   notes.push("Calibration check: the " + SCOPED_LABEL + " pool fits to " +
              Math.round(CALIB.scoped_over_week * 100) + "% of the weekly pool, but on Max plans the " +
@@ -612,7 +610,7 @@ const noProbeTile =
   '<div class="tile"><div class="label">Pool tracking</div>' +
   '<div class="value" style="font-size:19px">token-only</div>' +
   '<div class="sub">No probe samples yet. Pool %, session and projection appear once ' +
-  '<b>claude-burndown update</b> has run with credentials.</div></div>';
+  '<b>claude-runway update</b> has run with credentials.</div></div>';
 document.getElementById("tiles").innerHTML =
   (HAS_PROBE ? tile("Week (all models)", last.week + '<span class="unit">%</span>', last.week,
        "resets <b>" + (weekResetT ? fmtDT(weekResetT) + " " + tzTag() : last.weekReset || "unknown") + "</b>" + weekDollar) : "") +
@@ -627,11 +625,12 @@ document.getElementById("tiles").innerHTML =
        fmtUSD(burn24) + '<span class="unit"> API-equiv</span>', null,
        machineSub + "<br>" + fmtTok(t24.reduce((s, r) => s + r.out, 0)) + " output tok · " +
        t24.reduce((s, r) => s + r.msgs, 0).toLocaleString() + " msgs") +
-  tile("Plan leverage (30 d)",
-       roi != null && isFinite(roi) ? roi.toFixed(1) + '<span class="unit">×</span>'
-                                    : '<span style="font-size:19px">n/a</span>', null,
-       roi != null ? fmtUSD(cost30) + " API-equiv vs <b>$" + PLAN_PRICE + "/mo</b> " + PLAN_LABEL + " sub"
-                   : "no subscription price known for tier " + PLAN_TIER) +
+  (PLAN.monthly_usd != null
+    ? tile("Plan leverage (30 d)",
+       isFinite(roi) ? roi.toFixed(1) + '<span class="unit">×</span>'
+                     : '<span style="font-size:19px">n/a</span>', null,
+       fmtUSD(cost30) + " API-equiv vs <b>$" + PLAN_PRICE + "/mo</b> " + PLAN.label + " sub")
+    : "") +
   (HAS_PROBE ? tile("Projection",
        projThin ? '<span style="color:var(--ink-3);font-size:17px">Collecting data</span>'
                 : firstOut ? '<span class="' + (firstOut[1].runout - now < 864e5 ? "verdict-bad" : "verdict-warn") +
@@ -663,7 +662,7 @@ else legScoped.style.display = "none";
 document.getElementById("foot").innerHTML =
   "Generated " + fmtDT(Date.parse(GENERATED_UTC)) + " " + tzTag() + " · probe " + rows.length +
   " samples · token rows " + trows.length + " · page reloads every 10 min · rebuilt on each " +
-  "<code>claude-burndown update</code>; fetch available when served via <code>claude-burndown serve</code> · " +
+  "<code>claude-runway update</code>; fetch available when served via <code>claude-runway serve</code> · " +
   "% pools are metering-regression estimates, token $ are API list-price equivalents";
 }   // end renderTop()
 
@@ -1584,7 +1583,8 @@ function renderTicker() {
     if (HAS_SCOPED) items.push([SCOPED_LABEL.toUpperCase(), last.scoped + "%"]);
     items.push(["SESS", last.sess + "%"], ["BURN", pw.perDay.toFixed(1) + "%/d"]);
   }
-  items.push(["CACHE", hit + "%"], ["SAVED", fmtUSD(saved)], ["YOU:AI", hum ? ratioStr(hum, ai) : "-"], ["LEV", (roi != null && isFinite(roi)) ? roi.toFixed(1) + "×" : "n/a"]);
+  items.push(["CACHE", hit + "%"], ["SAVED", fmtUSD(saved)], ["YOU:AI", hum ? ratioStr(hum, ai) : "-"]);
+  if (PLAN_PRICE != null && roi != null && isFinite(roi)) items.push(["LEV", roi.toFixed(1) + "×"]);
   t.innerHTML = items.map(p => '<span class="tk"><b>' + p[0] + '</b> ' + p[1] + '</span>').join('<span class="tksep">·</span>');
 }
 
@@ -1686,7 +1686,7 @@ document.getElementById("mach-filter").addEventListener("click", ev => {
 });
 
 // force-fetch: GET /refresh triggers a synchronous rebuild, then reloads the page. This
-// endpoint only exists when the dashboard is served via `claude-burndown serve`; opened
+// endpoint only exists when the dashboard is served via `claude-runway serve`; opened
 // as a local file it is absent, so the button degrades to "unavailable".
 document.getElementById("force-fetch").addEventListener("click", async ev => {
   const b = ev.currentTarget;

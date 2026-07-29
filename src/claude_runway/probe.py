@@ -160,7 +160,7 @@ def ensure_consent(data_dir):
             answer = False
         write_consent(data_dir, answer)
         return answer, ""
-    return False, "run claude-burndown probe to enable official limit tracking"
+    return False, "run claude-runway probe to enable official limit tracking"
 
 
 # ------------------------------------------------------------------- one-shot
@@ -303,8 +303,8 @@ def _status_line(data_dir, payload):
 def _model_name(payload):
     m = payload.get("model")
     if isinstance(m, dict):
-        return m.get("display_name") or m.get("id") or "claude-burndown"
-    return "claude-burndown"
+        return m.get("display_name") or m.get("id") or "claude-runway"
+    return "claude-runway"
 
 
 def _last_probe_row(data_dir):

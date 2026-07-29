@@ -13,14 +13,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-LABEL = "com.claude-burndown.update"
+LABEL = "com.claude-runway.update"
 INTERVAL_S = 1800
-_TASK = "claude-burndown-update"
+_TASK = "claude-runway-update"
 
 
 def _argv(data_dir):
-    exe = shutil.which("claude-burndown")
-    base = [exe] if exe else [sys.executable, "-m", "claude_burndown"]
+    exe = shutil.which("claude-runway")
+    base = [exe] if exe else [sys.executable, "-m", "claude_runway"]
     return base + ["update", "--no-open", "--quiet", "--data-dir", str(data_dir)]
 
 
@@ -42,7 +42,7 @@ def run(action, data_dir):
     except FileNotFoundError as e:
         # launchctl / systemctl / schtasks missing (containers, minimal distros)
         print(f"timer: scheduler tool not available here ({e.filename}); "
-              "run claude-burndown update from your own scheduler instead",
+              "run claude-runway update from your own scheduler instead",
               file=sys.stderr)
         return 1
 
@@ -98,17 +98,17 @@ def _systemd_dir():
 def _linux_install(data_dir):
     d = _systemd_dir()
     d.mkdir(parents=True, exist_ok=True)
-    (d / "claude-burndown.service").write_text(
-        "[Unit]\nDescription=claude-burndown usage update\n\n"
+    (d / "claude-runway.service").write_text(
+        "[Unit]\nDescription=claude-runway usage update\n\n"
         "[Service]\nType=oneshot\nExecStart=" + shlex.join(_argv(data_dir)) + "\n",
         encoding="utf-8")
-    (d / "claude-burndown.timer").write_text(
-        "[Unit]\nDescription=claude-burndown 30-minute update\n\n"
+    (d / "claude-runway.timer").write_text(
+        "[Unit]\nDescription=claude-runway 30-minute update\n\n"
         "[Timer]\nOnBootSec=5min\nOnUnitActiveSec=30min\nPersistent=true\n\n"
         "[Install]\nWantedBy=timers.target\n", encoding="utf-8")
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
     r = subprocess.run(
-        ["systemctl", "--user", "enable", "--now", "claude-burndown.timer"],
+        ["systemctl", "--user", "enable", "--now", "claude-runway.timer"],
         capture_output=True, text=True)
     if r.returncode != 0:
         print("timer: systemctl enable failed:", r.stderr.strip(), file=sys.stderr)
@@ -119,9 +119,9 @@ def _linux_install(data_dir):
 
 def _linux_remove(data_dir):
     subprocess.run(["systemctl", "--user", "disable", "--now",
-                    "claude-burndown.timer"], capture_output=True, text=True)
+                    "claude-runway.timer"], capture_output=True, text=True)
     removed = False
-    for name in ("claude-burndown.timer", "claude-burndown.service"):
+    for name in ("claude-runway.timer", "claude-runway.service"):
         p = _systemd_dir() / name
         if p.exists():
             p.unlink()
@@ -134,7 +134,7 @@ def _linux_remove(data_dir):
 
 def _linux_status(data_dir):
     r = subprocess.run(["systemctl", "--user", "is-active",
-                        "claude-burndown.timer"], capture_output=True, text=True)
+                        "claude-runway.timer"], capture_output=True, text=True)
     print(f"timer: systemd user timer is {r.stdout.strip() or 'unknown'}")
     return 0
 

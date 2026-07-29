@@ -60,6 +60,10 @@ def build(data_dir, template_path=None, note="", quiet=False):
     prices = calibrate.load_prices(data_dir)
     note = _unknown_note(prices, tok_lines, data_dir, note)
 
+    plan_label, plan_monthly = calibrate.classify_plan(plan, data_dir)
+    plan_json = json.dumps({"tier": plan, "label": plan_label,
+                            "monthly_usd": plan_monthly})
+
     subs = [
         ('"__CSV_JSON__"', json.dumps(probe_csv)),
         ('"__TOKENS_JSON__"', json.dumps("\n".join(tok_lines))),
@@ -68,6 +72,7 @@ def build(data_dir, template_path=None, note="", quiet=False):
         ('"__MACHINES_JSON__"', json.dumps(machines)),
         ('"__PRICES_JSON__"', json.dumps(prices)),
         ('"__SCOPED_LABEL_JSON__"', json.dumps(scoped_label) if scoped_label else "null"),
+        ('"__PLAN_JSON__"', plan_json),
         ("__PLAN_TIER__", plan),
         ("__GENERATED_UTC__", datetime.datetime.now(datetime.timezone.utc)
             .strftime("%Y-%m-%dT%H:%M:%SZ")),
