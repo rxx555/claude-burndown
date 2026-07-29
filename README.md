@@ -41,13 +41,13 @@ limits Claude Code itself reports.
 Two commands (Python 3.9+, no dependencies):
 
 ```
-pipx install claude-burndown
+pipx install git+https://github.com/rxx555/claude-burndown
 claude-burndown setup
 ```
 
-`uv tool install claude-burndown` and plain pip work too. If you don't have
-pipx: `brew install pipx` on macOS, `python3 -m pip install --user pipx`
-elsewhere.
+`uv tool install git+https://github.com/rxx555/claude-burndown` and plain pip
+work too (not on PyPI yet, hence the git URL). If you don't have pipx:
+`brew install pipx` on macOS, `python3 -m pip install --user pipx` elsewhere.
 
 Answering Enter to every setup question gives you a sensible default install;
 everything it changes is backed up and reversible with
